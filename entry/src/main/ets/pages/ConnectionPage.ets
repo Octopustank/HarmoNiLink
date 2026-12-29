@@ -847,7 +847,7 @@ export struct ConnectionPage {
             Blank()
             Text(`共 ${this.logCount} 条`).fontSize(12).fontColor($r('app.color.text_secondary'))
           }.width('100%')
-          Text(`仅保留最近 ${LOG_RETENTION_LIMIT} 条，超出后自动丢弃最早记录；展示与导出使用同一份日志`)
+          Text(`仅保留最近 ${LOG_RETENTION_LIMIT} 条`)
             .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%').margin({ top: 4 })
           Divider().strokeWidth(0.5).color($r('app.color.divider')).margin({ top: 8, bottom: 8 })
           if (this.logCount > 0) {
