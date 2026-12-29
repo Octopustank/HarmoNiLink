@@ -24,7 +24,11 @@ export class BlePairIndication extends BleEvent {
 }
 export class BleNot1Notification extends BleEvent {
   readonly data: Uint8Array;
-  constructor(data: Uint8Array) { super(); this.data = data; }
+  /** Source characteristic UUID: 0x2008 (NOT1) or 0x200A (NOT2).
+   *  BleClient subscribes to both; Stage 1 must not attribute NOT2 cable
+   *  frames to the 0x2008 request bitfield. */
+  readonly uuid: string;
+  constructor(data: Uint8Array, uuid: string) { super(); this.data = data; this.uuid = uuid; }
 }
 export class BleWriteDone extends BleEvent {
   readonly uuid: string;

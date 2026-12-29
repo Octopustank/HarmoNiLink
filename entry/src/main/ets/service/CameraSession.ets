@@ -29,6 +29,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { window } from '@kit.ArkUI';
 import { PairedCamera } from '../ble/protocol/NikonPairingEngine';
 import { PairingMessage } from '../ble/protocol/PairingMessage';
+import { Not1Bitfield, Not1State } from '../ble/protocol/Not1Bitfield';
 import { BleClient } from '../ble/BleClient';
 import { DiscoveredCamera } from '../ble/BleScanner';
 import {
@@ -43,6 +44,10 @@ import { SlaSev } from '../data/SlaTracker';
 
 const TAG = 'HarmoNiLink-CameraService';
 const DEFAULT_CONTROLLER_NAME: string = 'HarmoNiLink';
+// A/B switch for the ConnectionRequest ack experiment.
+// true  = read 0x0100 then clear bits 8-11 (test build)
+// false = read-only control (no 0x2008 write)
+const NOT1_CLEAR_CONNECTION: boolean = false;
 
 // Write UUID prefixes used for failure classification (BleError messages
 // embed the full UUID, e.g. "Write 00002007-...: Inner error").
@@ -87,6 +92,8 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
   private controllerName: string = DEFAULT_CONTROLLER_NAME;
   private currentStage1: PairingMessage | null = null;
   private pairingStep: number = 0; // 0=idle, 1=stage1sent, 2=stage3sent, 3=stage4got, 4=idwritten, 5=bonding, 6=ready
+  // Stage 1 read probe: one pair of 0x2008 reads after Ready (4s/10s).
+  private not1ReadScheduled: boolean = false;
   private isPairMode: boolean = true; // true=NEW, false=RECONNECT
   private cameraSerial: string = '';
   private cameraName: string = ''; // real camera name (e.g. Z_6_2_<serial> / D5600_<serial>), set during scan
@@ -448,6 +455,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       hilog.info(0x0001, TAG, `${this.slog()}BLE Connected`);
       this.reconnectRetries = 0; // reset backoff on success
       this.linkLostRootMarked = false; // fresh link — clear root-cause marker
+      this.not1ReadScheduled = false; // fresh link — arm the Stage 1 read probe
       this.setState(ConnectionState.Discovering, '正在发现服务…');
     } else if (event instanceof BleServicesDiscovered) {
       hilog.info(0x0001, TAG, `${this.slog()}Services Discovered`);
@@ -467,7 +475,8 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     } else if (event instanceof BlePairIndication) {
       this.handlePairIndication(event.data);
     } else if (event instanceof BleNot1Notification) {
-      this.handleNot1Notification(event.data);
+      const source: string = event.uuid.toUpperCase() === '00002008-3DD4-4255-8D62-6DC7B9BD5561' ? 'NOT1' : 'NOT2';
+      this.handleNot1Notification(event.data, source);
     } else if (event instanceof BleWriteDone) {
       this.handleWriteDone(event.uuid);
     } else if (event instanceof BleDisconnected) {
@@ -517,6 +526,13 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
           }, CAMERA_NOT_READY_RETRY_MS);
         }
         return; // never a link-death signal
+      }
+      // === NOT1 (0x2008) ack failure is NOT a dead link ===
+      // The ack is a best-effort observation/experiment; a rejected or timed-out
+      // 0x2008 write must not tear down a healthy GPS link.
+      if (event.message.includes('00002008')) {
+        hilog.warn(0x0001, TAG, `${this.slog()}NOT1 ack write failed — link kept: ${event.message}`);
+        return;
       }
       // === GEO write rejection is NOT a dead link ===
       // The camera refuses 0x2007 while its GPS session is still waking (the
@@ -687,20 +703,65 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     }
   }
 
-  private handleNot1Notification(data: Uint8Array): void {
-    const hex = Array.from(data).map(b => b.toString(16).padStart(2, '0')).join(' ');
-    hilog.info(0x0001, TAG,
-      `[CHECKPOINT] NOT1: len=${data.length} data=[${hex}]`);
+  private handleNot1Notification(data: Uint8Array, source: string): void {
+    const phase: string = String(this.state);
+    const isControlPoint: boolean = source === 'NOT1';
+    const state: Not1State | null = isControlPoint ? Not1Bitfield.decode(data) : null;
 
-    const isSuccess = data.length >= 2 && data[0] === 0x01 && data[1] === 0x00;
-    if (isSuccess) {
-      hilog.info(0x0001, TAG, '[CHECKPOINT] NOT1: success notification (01 00) received!');
-      if (this.pairingStep === 3) {
-        this.writeControllerId();
-      }
-    } else {
-      hilog.info(0x0001, TAG, `[CHECKPOINT] NOT1: non-success notification`);
+    // Stage 1: observation only. The pairing branch keeps the legacy
+    // byte-for-byte trigger (exactly 01 00 while pairingStep === 3) for both
+    // characteristics: NOT1 and NOT2 can both carry the pairing frame.
+    // Ready-state frames are decoded and logged, never answered.
+    const legacyPairingSuccess: boolean = data.length >= 2 && data[0] === 0x01 && data[1] === 0x00;
+    let action: string = 'log-only';
+    if (legacyPairingSuccess && this.pairingStep === 3) {
+      action = 'legacy-write-id';
     }
+
+    if (!isControlPoint) {
+      hilog.info(0x0001, TAG,
+        `${this.slog()}[NOT1] source=NOT2 phase=${phase} step=${this.pairingStep} ` +
+        `bytes=[${Not1Bitfield.toHex(data)}] len=${data.length} action=${action}`);
+    } else if (state === null) {
+      hilog.warn(0x0001, TAG,
+        `${this.slog()}[NOT1] source=NOT1 phase=${phase} step=${this.pairingStep} ` +
+        `bytes=[${Not1Bitfield.toHex(data)}] len=${data.length} action=ignore-short`);
+    } else {
+      hilog.info(0x0001, TAG,
+        `${this.slog()}[NOT1] source=NOT1 phase=${phase} step=${this.pairingStep} raw=${state.rawHex()} ` +
+        `time=${state.time} location=${state.location} connection=${state.connection} ` +
+        `len=${data.length} action=${action}`);
+    }
+
+    if (action === 'legacy-write-id') {
+      this.writeControllerId();
+    }
+  }
+
+  private probeNot1Read(tag: string): void {
+    this.bleClient.readNot1((data: Uint8Array | null, code: number) => {
+      if (data === null) {
+        hilog.warn(0x0001, TAG, `${this.slog()}[NOT1] source=READ tag=${tag} err=${code}`);
+        return;
+      }
+      const state: Not1State | null = Not1Bitfield.decode(data);
+      if (state === null) {
+        hilog.warn(0x0001, TAG,
+          `${this.slog()}[NOT1] source=READ tag=${tag} bytes=[${Not1Bitfield.toHex(data)}] ` +
+          `len=${data.length} action=ignore-short`);
+        return;
+      }
+      const willClear: boolean = NOT1_CLEAR_CONNECTION
+        && state.connection === 1 && this.state === ConnectionState.Ready;
+      const cleared: number = Not1Bitfield.clearConnection(state.raw);
+      hilog.info(0x0001, TAG,
+        `${this.slog()}[NOT1] source=READ tag=${tag} raw=${state.rawHex()} ` +
+        `time=${state.time} location=${state.location} connection=${state.connection} ` +
+        `len=${data.length} action=${willClear ? `clear-connection->0x${cleared.toString(16).padStart(4, '0')}` : 'log-only'}`);
+      if (willClear) {
+        this.bleClient.writeNot1(Not1Bitfield.toBytes(cleared));
+      }
+    });
   }
 
   private writeControllerId(): void {
@@ -949,6 +1010,17 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     // Reaching Ready ends a "camera waiting for another device" episode —
     // re-arm the pair-target hint so the NEXT switch-away can inform again.
     if (state === ConnectionState.Ready) this.pairTargetHintLatched = false;
+    // Stage 1 read probe: notify may not be the only path; read 0x2008 after
+    // Ready. Delayed past writeCachedGps (2.5s) to avoid GATT contention.
+    if (state === ConnectionState.Ready && !this.not1ReadScheduled) {
+      this.not1ReadScheduled = true;
+      setTimeout(() => {
+        if (this.state === ConnectionState.Ready) this.probeNot1Read('ready+4s');
+      }, 4000);
+      setTimeout(() => {
+        if (this.state === ConnectionState.Ready) this.probeNot1Read('ready+10s');
+      }, 10000);
+    }
     // Terminal states end the connect watchdog (owned by this session)
     if (state === ConnectionState.Ready || state === ConnectionState.Idle
       || state === ConnectionState.Error || state === ConnectionState.Bonding) {

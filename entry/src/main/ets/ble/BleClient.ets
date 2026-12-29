@@ -90,8 +90,8 @@ export class BleClient {
         const val = toUint8Array(d.characteristicValue);
         const u = (d.characteristicUuid as string ?? '').toLowerCase();
         if (u === PAIR.toLowerCase()) this.emit(new BlePairIndication(val));
-        else if (u === NOT1.toLowerCase()) this.emit(new BleNot1Notification(val));
-        else if (u === NOT2.toLowerCase()) this.emit(new BleNot1Notification(val)); // treat NOT2 same as NOT1
+        else if (u === NOT1.toLowerCase()) this.emit(new BleNot1Notification(val, NOT1));
+        else if (u === NOT2.toLowerCase()) this.emit(new BleNot1Notification(val, NOT2)); // keep the old shared event path, but retain the source UUID
       });
       this.gattClient.connect();
       hilog.info(0x0001, TAG, `[C] ok`);
@@ -264,6 +264,20 @@ export class BleClient {
   writeId(data: Uint8Array): void { this.w(ID, data); }
   writeTime(data: Uint8Array): void { this.w(TIME, data); }
   writeGeo(data: Uint8Array): void { this.w(GEO, data); }
+  /** 0x2008 ack. Retries briefly if a TIME/GEO write owns the slot, so the
+   *  clear is not silently overwritten by the newest-wins pending buffer. */
+  writeNot1(data: Uint8Array, attempt: number = 0): void {
+    if (!this.gattClient) return;
+    if (this.writeBusy) {
+      if (attempt < 10) {
+        setTimeout(() => this.writeNot1(data, attempt + 1), 200);
+      } else {
+        hilog.warn(0x0001, TAG, `[W] NOT1 dropped — write slot busy`);
+      }
+      return;
+    }
+    this.w(NOT1, data);
+  }
 
   getDeviceId(): string { return this.deviceId; }
   isConnected(): boolean { return this.gattClient !== null; }
@@ -370,6 +384,28 @@ export class BleClient {
       if (this.writeTimeoutId !== null) { clearTimeout(this.writeTimeoutId); this.writeTimeoutId = null; }
       hilog.error(0x0001, TAG, `[W] SYNC-THROW ${uuid} ${be.code}: ${be.message}`);
       this.emit(new BleError(`Write ${uuid}: ${be.message}`, be.code));
+    }
+  }
+
+  /** Read 0x2008 once (Stage 1 read probe). Callback gets null on failure. */
+  readNot1(callback: (data: Uint8Array | null, code: number) => void): void {
+    if (!this.gattClient) {
+      callback(null, -1);
+      return;
+    }
+    const ch = (this.not1Char ?? this.obj(NOT1)) as ble.BLECharacteristic;
+    const c = this.gattClient as Object as Record<string, Function>;
+    try {
+      c['readCharacteristicValue'](ch, (err: BusinessError, data: ble.BLECharacteristic) => {
+        if (err) {
+          callback(null, err.code);
+          return;
+        }
+        callback(toUint8Array(data.characteristicValue), 0);
+      });
+    } catch (e) {
+      const be = e as BusinessError;
+      callback(null, be.code);
     }
   }
 
