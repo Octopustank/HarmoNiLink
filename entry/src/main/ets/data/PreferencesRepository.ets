@@ -8,7 +8,7 @@
  */
 
 import { preferences } from '@kit.ArkData';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../service/AppLog';
 import { common } from '@kit.AbilityKit';
 import { PairedCamera } from '../ble/protocol/NikonPairingEngine';
 
@@ -123,11 +123,11 @@ export class PreferencesRepository {
       if (migratedMode !== savedMode) {
         await this.store.put(KEY_GPS_MODE, migratedMode);
         await this.store.flush();
-        hilog.info(0x0001, TAG, `[CHECKPOINT] gps_mode migrated ${savedMode} -> ${migratedMode} (two-tier)`);
+        appLog.info(TAG, `[CHECKPOINT] gps_mode migrated ${savedMode} -> ${migratedMode} (two-tier)`);
       }
-      hilog.info(0x0001, TAG, `[CHECKPOINT] PreferencesRepository initialized (${this.cache.length} cameras)`);
+      appLog.info(TAG, `[CHECKPOINT] PreferencesRepository initialized (${this.cache.length} cameras)`);
       for (const c of this.cache) {
-        hilog.info(0x0001, TAG,
+        appLog.info(TAG,
           `[CHECKPOINT]   saved: name='${c.name}' addr=${c.address} keepAlive=${c.keepAlive}`);
       }
       // Signal readiness — MainPage may be waiting to read the persisted tab.
@@ -136,7 +136,7 @@ export class PreferencesRepository {
       this.readyResolvers = [];
       for (const r of resolvers) r();
     } catch (err) {
-      hilog.error(0x0001, TAG, `[CHECKPOINT] PreferencesRepository init ERROR: ${JSON.stringify(err)}`);
+      appLog.error(TAG, `[CHECKPOINT] PreferencesRepository init ERROR: ${JSON.stringify(err)}`);
       // Even on failure, unblock waiters (they'll read the defaults).
       this.ready = true;
       const resolvers = this.readyResolvers;
@@ -281,7 +281,7 @@ export class PreferencesRepository {
     this.putNumber(KEY_RATING_ATTEMPTS, 0);
     this.putNumber(KEY_RATING_LAST_TS, 0);
     this.putBool(KEY_PERMISSION_HINT_SHOWN, false);
-    hilog.info(0x0001, TAG, '[CHECKPOINT] onboarding flags reset');
+    appLog.info(TAG, '[CHECKPOINT] onboarding flags reset');
   }
 
   // ==================== 连接健康看板 (SLA timeline) ====================
@@ -304,7 +304,7 @@ export class PreferencesRepository {
         await this.store.put(this.slaKey(name), json);
         await this.store.flush();
       } catch (err) {
-        hilog.error(0x0001, TAG, `saveSla(${name}) ERROR: ${JSON.stringify(err)}`);
+        appLog.error(TAG, `saveSla(${name}) ERROR: ${JSON.stringify(err)}`);
       }
     });
   }
@@ -316,7 +316,7 @@ export class PreferencesRepository {
       const json = await this.store.get(this.slaKey(name), '') as string;
       return json !== '' ? json : null;
     } catch (err) {
-      hilog.error(0x0001, TAG, `loadSla(${name}) ERROR: ${JSON.stringify(err)}`);
+      appLog.error(TAG, `loadSla(${name}) ERROR: ${JSON.stringify(err)}`);
       return null;
     }
   }
@@ -332,7 +332,7 @@ export class PreferencesRepository {
         await this.store.delete(this.slaKey(name));
         await this.store.flush();
       } catch (err) {
-        hilog.error(0x0001, TAG, `removeSla(${name}) ERROR: ${JSON.stringify(err)}`);
+        appLog.error(TAG, `removeSla(${name}) ERROR: ${JSON.stringify(err)}`);
       }
     });
   }
@@ -356,9 +356,9 @@ export class PreferencesRepository {
           await this.store.delete(k);
         }
         await this.store.flush();
-        hilog.info(0x0001, TAG, 'clearAllSla: removed ' + keys.length + ' key(s)');
+        appLog.info(TAG, 'clearAllSla: removed ' + keys.length + ' key(s)');
       } catch (err) {
-        hilog.error(0x0001, TAG, 'clearAllSla ERROR: ' + JSON.stringify(err));
+        appLog.error(TAG, 'clearAllSla ERROR: ' + JSON.stringify(err));
       }
     });
   }
@@ -381,7 +381,7 @@ export class PreferencesRepository {
         await this.store.put(key, value);
         await this.store.flush();
       } catch (err) {
-        hilog.error(0x0001, TAG, `putNumber(${key}) ERROR: ${JSON.stringify(err)}`);
+        appLog.error(TAG, `putNumber(${key}) ERROR: ${JSON.stringify(err)}`);
       }
     });
   }
@@ -396,7 +396,7 @@ export class PreferencesRepository {
         await this.store.put(key, value);
         await this.store.flush();
       } catch (err) {
-        hilog.error(0x0001, TAG, `putBool(${key}) ERROR: ${JSON.stringify(err)}`);
+        appLog.error(TAG, `putBool(${key}) ERROR: ${JSON.stringify(err)}`);
       }
     });
   }
@@ -415,7 +415,7 @@ export class PreferencesRepository {
     }
     const name = `HarmoNiLink-${suffix}`;
     this.controllerNameCache = name;
-    hilog.info(0x0001, TAG, `[CHECKPOINT] Generated controller name: ${name}`);
+    appLog.info(TAG, `[CHECKPOINT] Generated controller name: ${name}`);
     this.saveControllerName(name); // persist async
     return name;
   }
@@ -424,7 +424,7 @@ export class PreferencesRepository {
    * getOrCreateControllerName, which only generates once per install. */
   setControllerName(name: string): void {
     this.controllerNameCache = name;
-    hilog.info(0x0001, TAG, `[CHECKPOINT] Controller name overwritten: ${name}`);
+    appLog.info(TAG, `[CHECKPOINT] Controller name overwritten: ${name}`);
     this.saveControllerName(name);
   }
 
@@ -436,9 +436,9 @@ export class PreferencesRepository {
     try {
       await this.store.put(KEY_CONTROLLER_NAME, name);
       await this.store.flush();
-      hilog.info(0x0001, TAG, `[CHECKPOINT] Controller name persisted: ${name}`);
+      appLog.info(TAG, `[CHECKPOINT] Controller name persisted: ${name}`);
     } catch (err) {
-      hilog.error(0x0001, TAG, `saveControllerName ERROR: ${JSON.stringify(err)}`);
+      appLog.error(TAG, `saveControllerName ERROR: ${JSON.stringify(err)}`);
     }
   }
 
@@ -470,7 +470,7 @@ export class PreferencesRepository {
     if (filtered.length === this.cache.length) return;
     this.cache = filtered;
     this.enqueueSnapshotWrite();
-    hilog.info(0x0001, TAG, `[CHECKPOINT] removeCamera: removed '${name}' (${filtered.length} remaining)`);
+    appLog.info(TAG, `[CHECKPOINT] removeCamera: removed '${name}' (${filtered.length} remaining)`);
   }
 
   /** Runtime-only mutation of a camera's connection toggle. Deliberately
@@ -501,9 +501,9 @@ export class PreferencesRepository {
       const json = JSON.stringify(persistable);
       await this.store.put(KEY_CAMERAS, json);
       await this.store.flush();
-      hilog.info(0x0001, TAG, `[CHECKPOINT] prefs snapshot persisted (${persistable.length} cameras)`);
+      appLog.info(TAG, `[CHECKPOINT] prefs snapshot persisted (${persistable.length} cameras)`);
     } catch (err) {
-      hilog.error(0x0001, TAG, `writeSnapshot ERROR: ${JSON.stringify(err)}`);
+      appLog.error(TAG, `writeSnapshot ERROR: ${JSON.stringify(err)}`);
     }
   }
 }

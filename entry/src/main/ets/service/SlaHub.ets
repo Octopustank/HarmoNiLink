@@ -9,7 +9,7 @@
  * Also latches the global rating-prompt evidence: the first confirmed GEO
  * write marks hasDownlink + first_downlink_ts.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
 import { PreferencesRepository } from '../data/PreferencesRepository';
 import { SlaTracker, SlaCell } from '../data/SlaTracker';
 
@@ -129,7 +129,7 @@ export class SlaHub {
     this.trackers.clear();
     this.loads.clear();
     this.prefs.clearAllSla(); // per-key sweep incl. orphans, serialized
-    hilog.info(0x0001, TAG, '[SLA] cleared all health timelines');
+    appLog.info(TAG, '[SLA] cleared all health timelines');
   }
 
   /** Unconditional flush of every camera's SLA — last line of defense against

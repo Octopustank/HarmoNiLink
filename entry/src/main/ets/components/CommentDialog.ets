@@ -13,7 +13,7 @@ import { common } from '@kit.AbilityKit';
 import { UIContext } from '@kit.ArkUI';
 import { commentManager } from '@kit.AppGalleryKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../service/AppLog';
 
 const TAG = 'HarmoNiLink-CommentDialog';
 
@@ -47,7 +47,7 @@ export class CommentDialog {
         //      rejected. That is a platform constraint, NOT a network error,
         //      so the fallback must NOT claim "check your network".
         const code = e ? e.code : 0;
-        hilog.warn(0x0001, TAG, 'showCommentDialog fail: code=' + code + ' msg=' + (e ? e.message : ''));
+        appLog.warn(TAG, 'showCommentDialog fail: code=' + code + ' msg=' + (e ? e.message : ''));
         if (code === CODE_ALREADY_RATED_VERSION || code === CODE_ALREADY_RATED_YEAR) {
           onResult?.('alreadyRated');
           return;
@@ -66,13 +66,13 @@ export class CommentDialog {
         }
       });
     } catch (err) {
-      hilog.warn(0x0001, TAG, 'showCommentDialog throw: ' + JSON.stringify(err));
+      appLog.warn(TAG, 'showCommentDialog throw: ' + JSON.stringify(err));
       onResult?.('transient');
       if (!silent) {
         try {
           ui.getPromptAction().showToast({ message: '暂时无法打开评价', duration: 2500 });
         } catch (e) {
-          hilog.warn(0x0001, TAG, `comment fallback toast err: ${(e as Error).message}`);
+          appLog.warn(TAG, `comment fallback toast err: ${(e as Error).message}`);
         }
       }
     }

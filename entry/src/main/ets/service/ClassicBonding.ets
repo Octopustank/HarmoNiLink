@@ -20,7 +20,7 @@
  * Scan/discovery discipline (P0-2): this class ONLY stops classic discovery
  * it started itself; the BLE scanner's own classic channel is untouched.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
 import { connection } from '@kit.ConnectivityKit';
 
 const TAG = 'HarmoNiLink-CameraService';
@@ -89,16 +89,16 @@ export class ClassicBonding {
    * the bond state. Fires host.onBondingFinished exactly once on conclusion
    * (or never, if abort() wins the race — the session settles instead). */
   begin(): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] Starting classic BT discovery for bonding');
+    appLog.info(TAG, '[CHECKPOINT] Starting classic BT discovery for bonding');
     this.discoveryActive = true;
 
     let bondAttempted: boolean = false;
 
     try {
       connection.startBluetoothDiscovery();
-      hilog.info(0x0001, TAG, '[CHECKPOINT] Classic discovery started');
+      appLog.info(TAG, '[CHECKPOINT] Classic discovery started');
     } catch (err) {
-      hilog.error(0x0001, TAG, `[CHECKPOINT] startBluetoothDiscovery FAILED: ${JSON.stringify(err)}`);
+      appLog.error(TAG, `[CHECKPOINT] startBluetoothDiscovery FAILED: ${JSON.stringify(err)}`);
       this.discoveryActive = false;
       this.host.onBondingFinished(false, '经典蓝牙发现启动失败');
       return;
@@ -119,11 +119,11 @@ export class ClassicBonding {
         const addr = (d['deviceId'] || '') as string;
         if (!name || !addr) continue;
 
-        hilog.info(0x0001, TAG, `[DISCOVERY] found: name='${name}' addr=${addr}`);
+        appLog.info(TAG, `[DISCOVERY] found: name='${name}' addr=${addr}`);
 
         if (!this.matchesTarget(name)) continue;
 
-        hilog.info(0x0001, TAG, `[CHECKPOINT] Matched camera! Trying pairDevice('${addr}')`);
+        appLog.info(TAG, `[CHECKPOINT] Matched camera! Trying pairDevice('${addr}')`);
         try { connection.stopBluetoothDiscovery(); } catch (e) {}
         bondAttempted = true;
 
@@ -131,7 +131,7 @@ export class ClassicBonding {
           connection.pairDevice(addr);
           this.host.onProgressMessage('Pairing with camera... accept dialog if shown.');
         } catch (err) {
-          hilog.error(0x0001, TAG, `[CHECKPOINT] pairDevice FAILED: ${JSON.stringify(err)}`);
+          appLog.error(TAG, `[CHECKPOINT] pairDevice FAILED: ${JSON.stringify(err)}`);
           this.discoveryActive = false;
           this.host.onBondingFinished(false, '配对请求失败');
           return;
@@ -141,19 +141,19 @@ export class ClassicBonding {
         // device's bond transition must not abort (or falsely complete) ours.
         if (this.bondStateCb) connection.off('bondStateChange', this.bondStateCb);
         this.bondStateCb = (bondData: connection.BondStateParam) => {
-          hilog.info(0x0001, TAG,
+          appLog.info(TAG,
             `[CHECKPOINT] bondState: deviceId=${bondData.deviceId} state=${bondData.state}`);
           if (bondData.deviceId !== addr) return; // another device — ignore
           if (!this.discoveryActive) return; // stale — already finished
           if (bondData.state === connection.BondState.BOND_STATE_BONDED) {
-            hilog.info(0x0001, TAG, '[CHECKPOINT] BONDED!');
+            appLog.info(TAG, '[CHECKPOINT] BONDED!');
             this.discoveryActive = false;
             try { connection.stopBluetoothDiscovery(); } catch (e) {}
             this.host.onBondingFinished(true, '');
           } else if (bondData.state !== connection.BondState.BOND_STATE_BONDING) {
             // NONE/INVALID after bonding started = failure — fail fast instead
             // of waiting out the 20s timeout (and no false success dialog).
-            hilog.warn(0x0001, TAG, `[CHECKPOINT] Bond failed (state=${bondData.state}) — finishing`);
+            appLog.warn(TAG, `[CHECKPOINT] Bond failed (state=${bondData.state}) — finishing`);
             this.discoveryActive = false;
             try { connection.stopBluetoothDiscovery(); } catch (e) {}
             this.host.onBondingFinished(false, '配对被拒绝或失败');
@@ -163,7 +163,7 @@ export class ClassicBonding {
 
         setTimeout(() => {
           if (this.host.isInBondingState()) {
-            hilog.warn(0x0001, TAG, '[CHECKPOINT] Bonding response timeout (20s)');
+            appLog.warn(TAG, '[CHECKPOINT] Bonding response timeout (20s)');
             this.host.onBondingFinished(false, '绑定响应超时');
           }
         }, 20000);
@@ -175,7 +175,7 @@ export class ClassicBonding {
     // Timeout: 15 seconds
     setTimeout(() => {
       if (!bondAttempted && this.host.isInBondingState()) {
-        hilog.warn(0x0001, TAG, '[CHECKPOINT] Classic discovery timeout — proceeding without bond');
+        appLog.warn(TAG, '[CHECKPOINT] Classic discovery timeout — proceeding without bond');
         try { connection.stopBluetoothDiscovery(); } catch (e) {}
         this.host.onBondingFinished(false, '未发现相机，配对超时');
       }

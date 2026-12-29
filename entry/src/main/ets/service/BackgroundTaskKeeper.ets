@@ -14,7 +14,7 @@
  * Ready (GPS writing), and whether any camera has keep-alive intent. It asks
  * for nothing else — all decision logic lives here.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -76,14 +76,14 @@ export class BackgroundTaskKeeper {
     try {
       backgroundTaskManager.on('continuousTaskCancel',
         (info: backgroundTaskManager.ContinuousTaskCancelInfo): void => {
-          hilog.warn(0x0001, TAG, `[BG] ContinuousTask cancelled — reason=${info.reason} id=${info.id}`);
+          appLog.warn(TAG, `[BG] ContinuousTask cancelled — reason=${info.reason} id=${info.id}`);
           this.backgroundTaskStarted = false;
           this.bgModes = [];
           this.bgTaskCancelled = true;
           this.pendingInterruptNotice = true;
         });
     } catch (e) {
-      hilog.warn(0x0001, TAG, `[BG] continuousTaskCancel on() fail: ${JSON.stringify(e)}`);
+      appLog.warn(TAG, `[BG] continuousTaskCancel on() fail: ${JSON.stringify(e)}`);
     }
     try {
       backgroundTaskManager.on('continuousTaskSuspend',
@@ -95,7 +95,7 @@ export class BackgroundTaskKeeper {
           // registering this listener makes suspend (not cancel) the system's
           // FIRST response to "task not doing its business", so without this
           // flag the interruption was never surfaced. Mark it; Ready clears.
-          hilog.warn(0x0001, TAG, `[BG] ContinuousTask suspended — reason=${info.suspendReason}`);
+          appLog.warn(TAG, `[BG] ContinuousTask suspended — reason=${info.suspendReason}`);
           if (!info.suspendState) {
             // System re-activated the task (auto on foreground return): it is
             // running again with modes we didn't pick. Mark started with an
@@ -110,7 +110,7 @@ export class BackgroundTaskKeeper {
           this.pendingInterruptNotice = true;
         });
     } catch (e) {
-      hilog.warn(0x0001, TAG, `[BG] continuousTaskSuspend on() fail: ${JSON.stringify(e)}`);
+      appLog.warn(TAG, `[BG] continuousTaskSuspend on() fail: ${JSON.stringify(e)}`);
     }
   }
 
@@ -165,7 +165,7 @@ export class BackgroundTaskKeeper {
         if (gen !== this.bgGeneration) {
           // Start landed after a stop request — immediately undo it, else the
           // notification task hangs while every switch is off.
-          hilog.info(0x0001, TAG, '[BG] ContinuousTask started after stop — undoing');
+          appLog.info(TAG, '[BG] ContinuousTask started after stop — undoing');
           try { backgroundTaskManager.stopBackgroundRunning(ctx); } catch (e) { /* best-effort */ }
           this.backgroundTaskStarted = false;
           return;
@@ -173,7 +173,7 @@ export class BackgroundTaskKeeper {
         this.backgroundTaskStarted = true;
         this.bgModes = modes;
         this.userStopGeneration = -1; // fresh start — clear any stale user-stop mark
-        hilog.info(0x0001, TAG, `[BG] ContinuousTask started (${modes.join('+')})`);
+        appLog.info(TAG, `[BG] ContinuousTask started (${modes.join('+')})`);
       } catch (err) {
         const be = err as BusinessError;
         if (be.code === 9800005) {
@@ -181,11 +181,11 @@ export class BackgroundTaskKeeper {
           // still holds our task (e.g. suspended-but-registered, auto-resumed
           // on foreground). Treat as running; empty mode cache makes the next
           // reconcile() align modes via updateBackgroundRunning.
-          hilog.info(0x0001, TAG, '[BG] start hit 9800005 — task already registered, syncing state');
+          appLog.info(TAG, '[BG] start hit 9800005 — task already registered, syncing state');
           this.backgroundTaskStarted = true;
           this.bgModes = [];
         } else {
-          hilog.warn(0x0001, TAG,
+          appLog.warn(TAG,
             `[BG] startBackgroundRunning fail: ${be.code} ${be.message}`);
         }
       }
@@ -195,7 +195,7 @@ export class BackgroundTaskKeeper {
         this.backgroundTaskStarted = false;
       }
     } catch (err) {
-      hilog.warn(0x0001, TAG,
+      appLog.warn(TAG,
         `[BG] getWantAgent fail: ${(err as BusinessError).code} ${(err as BusinessError).message}`);
     } finally {
       this.bgStartInFlight = false; // single cleanup point — early returns above can't strand the gate
@@ -228,9 +228,9 @@ export class BackgroundTaskKeeper {
     if (!ctx) return;
     backgroundTaskManager.updateBackgroundRunning(ctx, modes).then(() => {
       this.bgModes = modes;
-      hilog.info(0x0001, TAG, `[BG] ContinuousTask modes → ${modes.join('+')}`);
+      appLog.info(TAG, `[BG] ContinuousTask modes → ${modes.join('+')}`);
     }).catch((err: BusinessError) => {
-      hilog.warn(0x0001, TAG,
+      appLog.warn(TAG,
         `[BG] updateBackgroundRunning fail: ${err.code} ${err.message}`);
     });
   }
@@ -246,9 +246,9 @@ export class BackgroundTaskKeeper {
       this.backgroundTaskStarted = false;
       this.bgModes = [];
       this.userStopGeneration = this.bgGeneration; // we did this — not the system
-      hilog.info(0x0001, TAG, '[BG] ContinuousTask stopped');
+      appLog.info(TAG, '[BG] ContinuousTask stopped');
     } catch (err) {
-      hilog.warn(0x0001, TAG,
+      appLog.warn(TAG,
         `[BG] stopBackgroundRunning error: ${(err as BusinessError).code} ${(err as BusinessError).message}`);
     }
   }
@@ -262,7 +262,7 @@ export class BackgroundTaskKeeper {
   onReadyLinkRestored(): void {
     if (this.bgTaskCancelled) {
       this.bgTaskCancelled = false;
-      hilog.info(0x0001, TAG, '[BG] camera Ready — cleared interrupt latch');
+      appLog.info(TAG, '[BG] camera Ready — cleared interrupt latch');
     }
     this.pendingInterruptNotice = false;
   }
@@ -285,10 +285,10 @@ export class BackgroundTaskKeeper {
           message: '因长时间未成功连接到设备，后台进程被系统中断。现已尝试恢复。',
           buttons: [{ text: '知道了', color: '#0A59F7' }]
         }).catch((e: BusinessError) => {
-          hilog.warn(0x0001, TAG, `[BG] interrupt-notice dialog fail: ${e.message}`);
+          appLog.warn(TAG, `[BG] interrupt-notice dialog fail: ${e.message}`);
         });
       }).catch((e: BusinessError) => {
-        hilog.warn(0x0001, TAG, `[BG] interrupt-notice getLastWindow fail: ${e.message}`);
+        appLog.warn(TAG, `[BG] interrupt-notice getLastWindow fail: ${e.message}`);
       });
     }, 4000);
   }
@@ -305,7 +305,7 @@ export class BackgroundTaskKeeper {
     if (this.backgroundTaskStarted) return;
     if (this.bgStartInFlight) return; // a start is still in flight — not "gone"
     if (this.userStopGeneration === this.bgGeneration) return;
-    hilog.warn(0x0001, TAG, '[BG] task gone without our stop() at foreground — inferring silent system revocation');
+    appLog.warn(TAG, '[BG] task gone without our stop() at foreground — inferring silent system revocation');
     this.bgTaskCancelled = true;
     this.pendingInterruptNotice = true;
   }

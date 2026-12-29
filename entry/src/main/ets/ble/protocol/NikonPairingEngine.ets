@@ -11,7 +11,7 @@
  */
 import { PairingMessage } from './PairingMessage';
 import { BlowfishHasher } from './BlowfishHasher';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../../service/AppLog';
 
 const TAG = 'HarmoNiLink-PairingEngine';
 
@@ -86,15 +86,15 @@ export class NikonPairingEngine {
     if (saved) {
       device = saved.device;
       nonce = saved.nonce;
-      hilog.info(0x0001, TAG, `[CHECKPOINT] createStage1: REUSE dev=0x${device.toString(16)} nonce=0x${nonce.toString(16)}`);
+      appLog.debug(TAG, `[CHECKPOINT] createStage1: REUSE dev=0x${device.toString(16)} nonce=0x${nonce.toString(16)}`);
     } else {
       device = this.generateDeviceId();
       nonce = this.generateNonce();
-      hilog.info(0x0001, TAG, `[CHECKPOINT] createStage1: NEW dev=0x${device.toString(16)} nonce=0x${nonce.toString(16)}`);
+      appLog.debug(TAG, `[CHECKPOINT] createStage1: NEW dev=0x${device.toString(16)} nonce=0x${nonce.toString(16)}`);
     }
 
     const msg = new PairingMessage(0x01, timestamp, device, nonce);
-    hilog.info(0x0001, TAG, `[CHECKPOINT] createStage1: ${msg.toString()}`);
+    appLog.info(TAG, `[CHECKPOINT] createStage1: ${msg.toString()}`);
     return msg;
   }
 
@@ -103,16 +103,16 @@ export class NikonPairingEngine {
    * Returns null if no salt matches.
    */
   verifyStage2AndBuildStage3(stage1: PairingMessage, stage2: PairingMessage): PairingMessage | null {
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] verifyStage2: ts1=0x${stage1.timestamp.toString(16)} ts2=0x${stage2.timestamp.toString(16)}`);
 
     const saltIndex = this.findSalt(stage1, stage2);
     if (saltIndex === null) {
-      hilog.error(0x0001, TAG, '[CHECKPOINT] verifyStage2: NO SALT MATCH — handshake FAILED');
+      appLog.error(TAG, '[CHECKPOINT] verifyStage2: NO SALT MATCH — handshake FAILED');
       return null;
     }
 
-    hilog.info(0x0001, TAG, `[CHECKPOINT] verifyStage2: matched SALT[${saltIndex}]`);
+    appLog.info(TAG, `[CHECKPOINT] verifyStage2: matched SALT[${saltIndex}]`);
 
     const ts1 = this.timestampHalvesBe(stage1.timestamp);
     const ourLo = ts1[0];
@@ -137,7 +137,7 @@ export class NikonPairingEngine {
     const nonceLe = this.reverseBytesU32(r1);
 
     const stage3 = new PairingMessage(0x03, stage1.timestamp, deviceLe, nonceLe);
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] verifyStage2AndBuildStage3: dev=0x${stage3.device.toString(16)} nonce=0x${stage3.nonce.toString(16)}`);
 
     return stage3;
@@ -155,7 +155,7 @@ export class NikonPairingEngine {
       if (serialBytes[i] === 0) break;
       serial += String.fromCharCode(serialBytes[i]);
     }
-    hilog.info(0x0001, TAG, `[CHECKPOINT] extractSerial: '${serial}'`);
+    appLog.info(TAG, `[CHECKPOINT] extractSerial: '${serial}'`);
     return serial;
   }
 
@@ -193,7 +193,7 @@ export class NikonPairingEngine {
     const camDeviceBe = this.reverseBytesU32(stage2.device);
     const camNonceBe = this.reverseBytesU32(stage2.nonce);
 
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[SALT] inputs: camLo=0x${(camLo>>>0).toString(16)} camHi=0x${(camHi>>>0).toString(16)}` +
       ` ourLo=0x${(ourLo>>>0).toString(16)} ourHi=0x${(ourHi>>>0).toString(16)}` +
       ` stage2.device=0x${((stage2.device as number)>>>0).toString(16)} stage2.nonce=0x${((stage2.nonce as number)>>>0).toString(16)}`);
@@ -208,7 +208,7 @@ export class NikonPairingEngine {
       const h0 = hashRes[0];
       const h1 = hashRes[1];
 
-      hilog.info(0x0001, TAG,
+      appLog.info(TAG,
         `[SALT] [${i}] hash=(${h0}, ${h1}) 0x${(h0>>>0).toString(16)},0x${(h1>>>0).toString(16)}` +
         ` exp=(${camDeviceBe}, ${camNonceBe}) 0x${(camDeviceBe>>>0).toString(16)},0x${(camNonceBe>>>0).toString(16)}` +
         ` ${h0===camDeviceBe&&h1===camNonceBe?'MATCH':'x'}`);

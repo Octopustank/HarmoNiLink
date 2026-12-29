@@ -13,57 +13,74 @@
  */
 
 import { AbilityConstant, UIAbility, Want, bundleManager } from '@kit.AbilityKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../service/AppLog';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { cameraService } from '../service/CameraService';
+import { PairedCamera } from '../ble/protocol/NikonPairingEngine';
 
 const TAG = 'HarmoNiLink-EntryAbility';
 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    hilog.info(0x0001, TAG, `[CHECKPOINT] EntryAbility.onCreate()`);
+    appLog.info(TAG, `[CHECKPOINT] EntryAbility.onCreate()`);
     // Initialize the service EARLY (before MainPage renders) so the async
     // prefs.load has time to finish — MainPage then reads the persisted tab
     // index synchronously without flashing the wrong tab.
     cameraService.setContext(this.context);
     this.logAppVersion();
+    // Runtime context for the exported diagnostic log: device name the camera
+    // knows us by + paired camera names. No pairing credentials (nonce/device)
+    // or addresses — only what helps correlate a user report.
+    cameraService.whenPrefsReady().then(() => {
+      cameraService.getSavedCameras().then((cams: PairedCamera[]) => {
+        let names = '';
+        for (let i = 0; i < cams.length; i++) {
+          if (i > 0) names += ', ';
+          names += cams[i].name;
+        }
+        appLog.setContextLines([
+          `controller: ${cameraService.getControllerName()}`,
+          `paired cameras (${cams.length}): ${names !== '' ? names : '-'}`
+        ]);
+      });
+    });
   }
 
   onDestroy(): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] EntryAbility.onDestroy()');
+    appLog.info(TAG, '[CHECKPOINT] EntryAbility.onDestroy()');
     cameraService.flushSlaAll(); // last line of defense against app kill
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] onWindowStageCreate()');
+    appLog.info(TAG, '[CHECKPOINT] onWindowStageCreate()');
 
     windowStage.loadContent('pages/MainPage', async (err: BusinessError) => {
       if (err.code) {
-        hilog.error(0x0001, TAG,
+        appLog.error(TAG,
           `[CHECKPOINT] loadContent FAILED: code=${err.code} msg=${err.message}`);
         return;
       }
-      hilog.info(0x0001, TAG, '[CHECKPOINT] loadContent OK');
+      appLog.info(TAG, '[CHECKPOINT] loadContent OK');
     });
   }
 
   onWindowStageDestroy(): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] onWindowStageDestroy()');
+    appLog.info(TAG, '[CHECKPOINT] onWindowStageDestroy()');
   }
 
   onForeground(): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] onForeground()');
+    appLog.info(TAG, '[CHECKPOINT] onForeground()');
     cameraService.onAppForeground();
   }
 
   onBackground(): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] onBackground()');
+    appLog.info(TAG, '[CHECKPOINT] onBackground()');
     cameraService.onAppBackground();
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] onNewWant()');
+    appLog.info(TAG, '[CHECKPOINT] onNewWant()');
   }
 
   // ==================== Version ====================
@@ -71,10 +88,10 @@ export default class EntryAbility extends UIAbility {
   private logAppVersion(): void {
     try {
       const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
-      hilog.info(0x0001, TAG,
+      appLog.info(TAG,
         `══════════════ NiLink v${info.versionName} (${info.versionCode}) ══════════════`);
     } catch (e) {
-      hilog.warn(0x0001, TAG, `[CHECKPOINT] BundleInfo read failed: ${JSON.stringify(e)}`);
+      appLog.warn(TAG, `[CHECKPOINT] BundleInfo read failed: ${JSON.stringify(e)}`);
     }
   }
 }

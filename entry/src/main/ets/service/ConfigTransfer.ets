@@ -32,7 +32,8 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { buffer } from '@kit.ArkTS';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
+import { DocumentIO } from './DocumentIO';
 import { PairedCamera } from '../ble/protocol/NikonPairingEngine';
 
 const TAG = 'HarmoNiLink-ConfigTransfer';
@@ -121,52 +122,11 @@ export class ConfigTransfer {
       })
     };
 
-    let uri = '';
-    try {
-      const options = new picker.DocumentSaveOptions();
-      options.newFileNames = [fileName];
-      options.fileSuffixChoices = ['.json'];
-      const dp = new picker.DocumentViewPicker(ctx);
-      const result: Array<string> = await dp.save(options);
-      if (!result || result.length === 0) return ''; // user cancelled
-      uri = result[0];
-    } catch (err) {
-      ConfigTransfer.logIoError('export picker fail', err as Error);
-      throw new Error('无法打开文件保存窗口');
-    }
-
     const json = JSON.stringify(snapshot, null, 2);
-    const encoded = buffer.from(json);
-    const bytes = new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.length);
-    let file: fileIo.File | null = null;
-    try {
-      const opened = await fileIo.open(uri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-      file = opened;
-      let written = 0;
-      while (written < bytes.length) {
-        const remaining = bytes.length - written;
-        const chunk = new ArrayBuffer(remaining);
-        new Uint8Array(chunk).set(bytes.subarray(written));
-        const n = await fileIo.write(opened.fd, chunk);
-        if (n <= 0) {
-          throw new Error(`short write (${n}/${remaining})`);
-        }
-        written += n;
-      }
-    } catch (err) {
-      ConfigTransfer.logIoError('export write fail', err as Error);
-      throw new Error('写入文件失败，请重试');
-    } finally {
-      if (file !== null) {
-        try {
-          await fileIo.close(file);
-        } catch (err) {
-          ConfigTransfer.logIoError('export close fail', err as Error);
-        }
-      }
-    }
-    hilog.info(0x0001, TAG, `exported ${snapshot.cameras.length} camera(s)`);
-    return fileName;
+    const saved = await DocumentIO.saveText(ctx, fileName, ['.json'], json);
+    if (saved === '') return '';
+    appLog.info(TAG, `exported ${snapshot.cameras.length} camera(s)`);
+    return saved;
   }
 
   /** Let the user pick a config file and validate it strictly. Resolves null
@@ -319,6 +279,6 @@ export class ConfigTransfer {
   private static logIoError(label: string, err: Error): void {
     const code = (err as BusinessError).code;
     const codePart = code !== undefined ? ` code=${code}` : '';
-    hilog.warn(0x0001, TAG, `${label}:${codePart} ${err.message}`);
+    appLog.warn(TAG, `${label}:${codePart} ${err.message}`);
   }
 }

@@ -35,7 +35,7 @@
  * geoHealth: every acquisition outcome (success/failure) is reported to the
  * Hub via onGeoResult for the SLA board's GREEN suppression logic.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
 import { geoLocationManager } from '@kit.LocationKit';
 import { Callback } from '@ohos.base';
 import { GeoPayloadGenerator, GpsPosition } from '../ble/protocol/GeoPayloadGenerator';
@@ -184,7 +184,7 @@ export class GpsDispatcher {
 
   start(intervalMs: number = 1500): void {
     const interval = this.isForeground ? intervalMs : 5000;
-    hilog.info(0x0001, TAG, `[GPS] start: TIME interval=${interval}ms fg=${this.isForeground} mode=${GPS_MODE_PRESETS[this.mode].label}`);
+    appLog.info(TAG, `[GPS] start: TIME interval=${interval}ms fg=${this.isForeground} mode=${GPS_MODE_PRESETS[this.mode].label}`);
     this.stop();
     // Idempotent retry: setContext() subscribes at startup, but location
     // permission may not be granted yet then (it's requested on first scan).
@@ -205,7 +205,7 @@ export class GpsDispatcher {
     if (this.gpsTimer !== null) {
       clearInterval(this.gpsTimer);
       this.gpsTimer = null;
-      hilog.info(0x0001, TAG, '[CHECKPOINT] GPS ticker stopped');
+      appLog.info(TAG, '[CHECKPOINT] GPS ticker stopped');
     }
     // GEO subscription stays ALIVE across link drops (订阅与重连解耦):
     // stationary it never fires (AND semantics ≈ zero cost); while moving it
@@ -236,7 +236,7 @@ export class GpsDispatcher {
    *  switch instant is acceptable (next event follows the new cadence). */
   setMode(mode: GpsMode): void {
     if (this.mode === mode) return;
-    hilog.info(0x0001, TAG, `[GPS] mode -> ${GPS_MODE_PRESETS[mode].label}`);
+    appLog.info(TAG, `[GPS] mode -> ${GPS_MODE_PRESETS[mode].label}`);
     this.mode = mode;
     if (this.geoSubscribed) {
       this.unsubscribeGeo();
@@ -278,18 +278,18 @@ export class GpsDispatcher {
           || err === E.LOCATING_FAILED_LOCATION_PERMISSION_DENIED;
         const bgDenied = err === E.LOCATING_FAILED_BACKGROUND_PERMISSION_DENIED;
         if (fatal || (bgDenied && !this.isForeground)) {
-          hilog.warn(0x0001, TAG, `[GPS] locationError code=${err} — rail dead`);
+          appLog.warn(TAG, `[GPS] locationError code=${err} — rail dead`);
           this.signalGeoFailure();
         } else {
-          hilog.info(0x0001, TAG, `[GPS] locationError code=${err} — not ours, ignored`);
+          appLog.info(TAG, `[GPS] locationError code=${err} — not ours, ignored`);
         }
       };
       geoLocationManager.on('locationError', this.locationErrorCb);
-      hilog.info(0x0001, TAG, `[GPS] locationChange subscribed (${GPS_MODE_PRESETS[this.mode].label})`);
+      appLog.info(TAG, `[GPS] locationChange subscribed (${GPS_MODE_PRESETS[this.mode].label})`);
     } catch (err) {
       this.geoSubscribed = false;
       this.locationCb = null;
-      hilog.warn(0x0001, TAG, `[GPS] locationChange subscribe failed: ${JSON.stringify(err)}`);
+      appLog.warn(TAG, `[GPS] locationChange subscribe failed: ${JSON.stringify(err)}`);
     }
   }
 
@@ -302,9 +302,9 @@ export class GpsDispatcher {
       if (this.locationErrorCb !== null) {
         geoLocationManager.off('locationError', this.locationErrorCb);
       }
-      hilog.info(0x0001, TAG, '[GPS] locationChange unsubscribed');
+      appLog.info(TAG, '[GPS] locationChange unsubscribed');
     } catch (err) {
-      hilog.warn(0x0001, TAG, `[GPS] locationChange unsubscribe failed: ${JSON.stringify(err)}`);
+      appLog.warn(TAG, `[GPS] locationChange unsubscribe failed: ${JSON.stringify(err)}`);
     }
     this.geoSubscribed = false;
     this.locationCb = null;
@@ -331,7 +331,7 @@ export class GpsDispatcher {
     this.gpsData.lastUpdateTime = new Date().toLocaleTimeString();
     const targets = this.getReadyTargets();
     if (targets.length === 0) return; // no consumer — gpsData stays fresh for the next Ready
-    hilog.info(0x0001, TAG, `[GPS] GEO out lat=${lat.toFixed(6)} lon=${lon.toFixed(6)} mode=${GPS_MODE_PRESETS[this.mode].label}`);
+    appLog.info(TAG, `[GPS] GEO out lat=${lat.toFixed(6)} lon=${lon.toFixed(6)} mode=${GPS_MODE_PRESETS[this.mode].label}`);
     const nearDupe = Math.abs(lat - this.lastWrittenLat) < 1e-5
       && Math.abs(lon - this.lastWrittenLon) < 1e-5
       && (Date.now() - this.lastWrittenTs) < 3000;
@@ -365,7 +365,7 @@ export class GpsDispatcher {
     if (now - this.lastCachedWriteTs < 30000) return;
     this.lastCachedWriteTs = now;
     setTimeout(() => {
-      hilog.info(0x0001, TAG, `[GPS] cached fix -> Ready cameras (lat=${this.gpsData.latitude.toFixed(6)})`);
+      appLog.info(TAG, `[GPS] cached fix -> Ready cameras (lat=${this.gpsData.latitude.toFixed(6)})`);
       this.fanOutGps(this.gpsData.latitude, this.gpsData.longitude, this.gpsData.altitude);
     }, 2500);
   }
@@ -384,7 +384,7 @@ export class GpsDispatcher {
       return;
     }
     const timePayload = TimePayloadGenerator.build();
-    hilog.info(0x0001, TAG, `[GPS] TIME ${timePayload.length}B to ${ready.length} camera(s)`);
+    appLog.info(TAG, `[GPS] TIME ${timePayload.length}B to ${ready.length} camera(s)`);
     for (let i = 0; i < ready.length; i++) {
       this.staggeredWrite(ready[i], i, timePayload, true);
     }
@@ -402,7 +402,7 @@ export class GpsDispatcher {
    *  as the subscription callback; failure feeds geoHealth + SLA YELLOW. */
   private fetchOnce(): void {
     const preset = GPS_MODE_PRESETS[this.mode];
-    hilog.info(0x0001, TAG, `[GPS] fallback fetch (${preset.label}, 10s timeout)`);
+    appLog.info(TAG, `[GPS] fallback fetch (${preset.label}, 10s timeout)`);
     try {
       geoLocationManager.getCurrentLocation({
         priority: preset.priority,
@@ -411,11 +411,11 @@ export class GpsDispatcher {
         this.onGeoResult(true);
         this.handleLocation(pos);
       }).catch(() => {
-        hilog.debug(0x0001, TAG, '[GPS] fallback skip — no location');
+        appLog.debug(TAG, '[GPS] fallback skip — no location');
         this.signalGeoFailure();
       });
     } catch (e) {
-      hilog.debug(0x0001, TAG, '[GPS] fallback exception');
+      appLog.debug(TAG, '[GPS] fallback exception');
       this.signalGeoFailure();
     }
   }
@@ -466,7 +466,7 @@ export class GpsDispatcher {
       const gnssSupported = (geoLocationManager.isGnssServiceSupported as
         (() => boolean) | undefined)?.() ?? true;
       if (!gnssSupported) {
-        hilog.info(0x0001, TAG, '[GPS] GNSS service unsupported — satellite count stays "--"');
+        appLog.info(TAG, '[GPS] GNSS service unsupported — satellite count stays "--"');
         return;
       }
       this.satelliteStatusCb = (status: geoLocationManager.SatelliteStatusInfo) => {
@@ -476,11 +476,11 @@ export class GpsDispatcher {
       };
       geoLocationManager.on('satelliteStatusChange', this.satelliteStatusCb);
       this.satelliteSubscribed = true;
-      hilog.info(0x0001, TAG, '[GPS] subscribed to satelliteStatusChange');
+      appLog.info(TAG, '[GPS] subscribed to satelliteStatusChange');
     } catch (err) {
       this.satelliteSubscribed = false;
       this.satelliteStatusCb = null;
-      hilog.warn(0x0001, TAG, `[GPS] satelliteStatusChange subscribe failed: ${JSON.stringify(err)}`);
+      appLog.warn(TAG, `[GPS] satelliteStatusChange subscribe failed: ${JSON.stringify(err)}`);
     }
   }
 }

@@ -7,7 +7,7 @@
  * Ownership: uses cameraService.requestOwnership('pairing') so ConnectionPage
  * operations are blocked while pairing is active, and vice versa.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../service/AppLog';
 import { promptAction } from '@kit.ArkUI';
 import { cameraService } from '../service/CameraService';
 import { ConnectionState, CameraStateEvent } from '../service/ConnectionTypes';
@@ -40,7 +40,7 @@ export struct PairingPage {
   private isConnectionTabBusy(): boolean { return this.owner === 'connection'; }
 
   aboutToAppear(): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] PairingPage aboutToAppear');
+    appLog.info(TAG, '[CHECKPOINT] PairingPage aboutToAppear');
     // Re-enter (tab focus): re-sync owner + scan-toggle + list from the service
     // (the component instance may have been recreated, so @State mirrors reset).
     this.owner = cameraService.getOwner();
@@ -193,7 +193,7 @@ export struct PairingPage {
       try {
         this.getUIContext().getPromptAction().showToast({ message: '该设备已配对，请在「连接」页管理', duration: 2000 });
       } catch (e) {
-        hilog.warn(0x0001, TAG, `paired toast err: ${(e as Error).message}`);
+        appLog.warn(TAG, `paired toast err: ${(e as Error).message}`);
       }
       return;
     }
@@ -315,7 +315,7 @@ export struct PairingPage {
         return;
       }
     }
-    hilog.info(0x0001, TAG, `[CHECKPOINT] Pairing with ${cam.deviceName}`);
+    appLog.info(TAG, `[CHECKPOINT] Pairing with ${cam.deviceName}`);
     this.pairingTarget = cam.deviceName;
     this.pairingTargetId = cam.deviceId; // tap THIS address, not its name-twin
     this.stopPolling();

@@ -15,7 +15,7 @@
  * (HdsTabs is one), while method-call expressions are re-evaluated on every
  * parent re-render and survived.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../service/AppLog';
 import { common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -88,7 +88,7 @@ struct MainPage {
   private tabsController: HdsTabsController = new HdsTabsController();
 
   aboutToAppear(): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] MainPage aboutToAppear');
+    appLog.info(TAG, '[CHECKPOINT] MainPage aboutToAppear');
     const ctx = this.getUIContext().getHostContext();
     if (ctx) {
       cameraService.setContext(ctx as common.UIAbilityContext); // idempotent — prefs already init'd in onCreate
@@ -126,7 +126,7 @@ struct MainPage {
       };
       win.on('windowStatusChange', this.windowStatusCb);
     }).catch((e: BusinessError) => {
-      hilog.warn(0x0001, TAG, `[TABS] getLastWindow fail: ${e.code} ${e.message}`);
+      appLog.warn(TAG, `[TABS] getLastWindow fail: ${e.code} ${e.message}`);
     });
   }
 
@@ -138,7 +138,7 @@ struct MainPage {
       ? TAB_BAR_BOTTOM_MARGIN_FLOATING
       : TAB_BAR_BOTTOM_MARGIN_DEFAULT;
     if (margin === this.lastAppliedMargin) return; // same value — no re-apply
-    hilog.info(0x0001, TAG, `[TABS] windowStatus=${status} → barBottomMargin=${margin}`);
+    appLog.info(TAG, `[TABS] windowStatus=${status} → barBottomMargin=${margin}`);
     this.lastAppliedMargin = margin;
     this.tabsModifier = new FloatingTabsModifier().setBarMargin(margin);
   }

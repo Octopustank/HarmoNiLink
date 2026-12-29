@@ -1,5 +1,5 @@
 import { ble } from '@kit.ConnectivityKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../service/AppLog';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
   BleConnected, BleDisconnected, BleServicesDiscovered,
@@ -44,7 +44,7 @@ export class BleClient {
   private discoveryInFlight: boolean = false; // only one getServices at a time
 
   connect(deviceId: string, listener: BleListener): void {
-    hilog.info(0x0001, TAG, `[C] ${deviceId}`);
+    appLog.info(TAG, `[C] ${deviceId}`);
     this.deviceId = deviceId;
     this.listener = listener;
     this.pairChar = this.not1Char = null;
@@ -65,23 +65,23 @@ export class BleClient {
     try {
       this.gattClient = ble.createGattClientDevice(deviceId);
       this.gattClient.on('BLEConnectionStateChange', (d: ble.BLEConnectionChangeState) => {
-        hilog.info(0x0001, TAG, `[S] ${d.state}`);
+        appLog.info(TAG, `[S] ${d.state}`);
         if (d.state === 2) {
           if (this.servicesDiscovered) return; // already set up
           this.emit(new BleConnected());
-          try { this.gattClient?.setBLEMtuSize(517); hilog.info(0x0001, TAG, `[M] setMTU`); } catch (e) {}
+          try { this.gattClient?.setBLEMtuSize(517); appLog.info(TAG, `[M] setMTU`); } catch (e) {}
           // MTU timeout: if no response in 5s, proceed anyway. 3s was too
           // tight — D5600 on some stacks takes ~4.5s to negotiate MTU, and
           // querying services before the link settles returns an empty list.
           clearTimeout(this.mtuTimeoutId);
           this.mtuTimeoutId = setTimeout(() => {
-            hilog.warn(0x0001, TAG, `[M] MTU timeout — discovering anyway`);
+            appLog.warn(TAG, `[M] MTU timeout — discovering anyway`);
             this.discoverServices();
           }, 5000);
         } else if (d.state === 0) this.emit(new BleDisconnected());
       });
       this.gattClient.on('BLEMtuChange', (mtu: number) => {
-        hilog.info(0x0001, TAG, `[M] ${mtu}`);
+        appLog.info(TAG, `[M] ${mtu}`);
         clearTimeout(this.mtuTimeoutId);
         this.emit(new BleMtuChanged(mtu));
         this.discoverServices();
@@ -94,8 +94,8 @@ export class BleClient {
         else if (u === NOT2.toLowerCase()) this.emit(new BleNot1Notification(val, NOT2)); // keep the old shared event path, but retain the source UUID
       });
       this.gattClient.connect();
-      hilog.info(0x0001, TAG, `[C] ok`);
-    } catch (err) { hilog.error(0x0001, TAG, `[C] ERR ${(err as BusinessError).message}`); }
+      appLog.info(TAG, `[C] ok`);
+    } catch (err) { appLog.error(TAG, `[C] ERR ${(err as BusinessError).message}`); }
   }
 
   disconnect(): void {
@@ -109,7 +109,7 @@ export class BleClient {
         this.gattClient.disconnect();
         this.gattClient.close();
       }
-    } catch (e) { hilog.debug(0x0001, TAG, `[C] cleanup: ${JSON.stringify(e)}`); }
+    } catch (e) { appLog.debug(TAG, `[C] cleanup: ${JSON.stringify(e)}`); }
     // Synchronous notification — don't rely on async system callbacks that may
     // be swallowed by close().
     this.emit(new BleDisconnected());
@@ -133,26 +133,26 @@ export class BleClient {
   private discoverServices(): void {
     if (!this.gattClient) {
       // Stale call (e.g. late watchdog after disconnect) — never touch a closed client
-      hilog.warn(0x0001, TAG, `[D] SKIP — no gattClient`);
+      appLog.warn(TAG, `[D] SKIP — no gattClient`);
       return;
     }
     if (this.servicesDiscovered) {
-      hilog.warn(0x0001, TAG, `[D] SKIP — already discovered`);
+      appLog.warn(TAG, `[D] SKIP — already discovered`);
       return;
     }
     if (this.discoveryInFlight) {
       // MTU timeout + late BLEMtuChange both call discoverServices(); only one
       // getServices may be in flight, otherwise callbacks interleave and a
       // premature empty/error result kills the whole attempt.
-      hilog.warn(0x0001, TAG, `[D] SKIP — request in flight`);
+      appLog.warn(TAG, `[D] SKIP — request in flight`);
       return;
     }
     if (this.discoveryRetries > 2) {
-      hilog.error(0x0001, TAG, `[D] give up after 3 attempts`);
+      appLog.error(TAG, `[D] give up after 3 attempts`);
       this.emit(new BleError('Device is not a Nikon camera (PAIR characteristic not found)'));
       return;
     }
-    hilog.info(0x0001, TAG, `[D] getServices (attempt ${this.discoveryRetries + 1}/3)`);
+    appLog.info(TAG, `[D] getServices (attempt ${this.discoveryRetries + 1}/3)`);
     const c = this.gattClient as Object as Record<string, Function>;
     this.discoveryInFlight = true;
     try {
@@ -164,19 +164,19 @@ export class BleClient {
           // callback (gattClient already gone by then).
           if (this.discoveryRetries < 2 && this.gattClient) {
             this.discoveryRetries++;
-            hilog.warn(0x0001, TAG, `[D] ERR ${err.code} — retrying (${this.discoveryRetries}/2)`);
+            appLog.warn(TAG, `[D] ERR ${err.code} — retrying (${this.discoveryRetries}/2)`);
             setTimeout(() => { this.discoverServices(); }, 2000);
             return;
           }
-          hilog.error(0x0001, TAG, `[D] ERR ${err.code}`);
+          appLog.error(TAG, `[D] ERR ${err.code}`);
           this.emit(new BleError(`Service discovery failed: ${err.message}`));
           return;
         }
         const arr = Array.isArray(result) ? result as Object[] : ((result as Record<string, Object>)['services'] as Object[]) ?? [];
-        hilog.info(0x0001, TAG, `[D] ${arr.length} svcs`);
+        appLog.info(TAG, `[D] ${arr.length} svcs`);
         for (let i = 0; i < arr.length; i++) {
           const svc = arr[i] as Record<string, Object>;
-          hilog.info(0x0001, TAG, `[D] svc[${i}] ${svc['serviceUuid']}`);
+          appLog.info(TAG, `[D] svc[${i}] ${svc['serviceUuid']}`);
           const chars = svc['characteristics'] as Object[];
           if (chars) for (let j = 0; j < chars.length; j++) {
             const ch = chars[j] as Record<string, Object>;
@@ -185,25 +185,25 @@ export class BleClient {
             else if (u === NOT1.toUpperCase()) this.not1Char = ch;
           }
         }
-        hilog.info(0x0001, TAG, `[D] chars pair=${!!this.pairChar} not1=${!!this.not1Char}`);
+        appLog.info(TAG, `[D] chars pair=${!!this.pairChar} not1=${!!this.not1Char}`);
         if (!this.pairChar) {
           // D-series bodies can return an empty/incomplete service list while
           // the link is still settling (observed: D5600 → 0 svcs on first call).
           // Retry a couple of times before declaring the device unsupported.
           if (this.discoveryRetries < 2) {
             this.discoveryRetries++;
-            hilog.warn(0x0001, TAG, `[D] No PAIR characteristic — retrying (${this.discoveryRetries}/2)`);
+            appLog.warn(TAG, `[D] No PAIR characteristic — retrying (${this.discoveryRetries}/2)`);
             setTimeout(() => { this.discoverServices(); }, 2000);
             return;
           }
-          hilog.error(0x0001, TAG, `[D] No PAIR characteristic — not a Nikon camera`);
+          appLog.error(TAG, `[D] No PAIR characteristic — not a Nikon camera`);
           this.emit(new BleError('Device is not a Nikon camera (PAIR characteristic not found)'));
           return;
         }
         this.servicesDiscovered = true;
         this.emit(new BleServicesDiscovered());
       });
-    } catch (e) { hilog.error(0x0001, TAG, `[D] EXC ${JSON.stringify(e)}`); }
+    } catch (e) { appLog.error(TAG, `[D] EXC ${JSON.stringify(e)}`); }
   }
 
   prepare(onDone: () => void): void {
@@ -213,7 +213,7 @@ export class BleClient {
 
     // Step 1: PAIR CCN (register callback, may fail for indication-only chars)
     c['setCharacteristicChangeNotification'](pairObj, true, (err: BusinessError) => {
-      hilog.info(0x0001, TAG, err ? `[P] PAIR CCN ERR ${err.code}` : `[P] PAIR CCN OK`);
+      appLog.info(TAG, err ? `[P] PAIR CCN ERR ${err.code}` : `[P] PAIR CCN OK`);
       // Delay to let BLE stack settle before next operation
       setTimeout(() => {
         if (!this.gattClient) return; // cancelled mid-chain — abort silently
@@ -228,12 +228,12 @@ export class BleClient {
           'descriptorValue': cccdBuf,
         };
         c['writeDescriptorValue'](descObj, (err2: BusinessError) => {
-          hilog.info(0x0001, TAG, err2 ? `[P] PAIR desc ERR ${err2.code}` : `[P] PAIR desc OK`);
+          appLog.info(TAG, err2 ? `[P] PAIR desc ERR ${err2.code}` : `[P] PAIR desc OK`);
           setTimeout(() => {
             if (!this.gattClient) return; // cancelled mid-chain — abort silently
             // Step 3: NOT1 notification
             c['setCharacteristicChangeNotification'](not1Obj, true, (err3: BusinessError) => {
-              hilog.info(0x0001, TAG, err3 ? `[P] NOT1 ERR ${err3.code}` : `[P] NOT1 OK`);
+              appLog.info(TAG, err3 ? `[P] NOT1 ERR ${err3.code}` : `[P] NOT1 OK`);
               setTimeout(() => {
                 if (!this.gattClient) return; // cancelled mid-chain — abort silently
                 // Step 4: NOT2 notification (Linux POC enables this too)
@@ -243,13 +243,13 @@ export class BleClient {
                 const not2Obj: ble.BLECharacteristic = { serviceUuid: SVC, characteristicUuid: NOT2, characteristicValue: new ArrayBuffer(1), descriptors: [] };
                 try {
                   c['setCharacteristicChangeNotification'](not2Obj, true, (err4: BusinessError) => {
-                    hilog.info(0x0001, TAG, err4 ? `[P] NOT2 ERR ${err4.code}` : `[P] NOT2 OK`);
-                    hilog.info(0x0001, TAG, `[P] done`);
+                    appLog.info(TAG, err4 ? `[P] NOT2 ERR ${err4.code}` : `[P] NOT2 OK`);
+                    appLog.info(TAG, `[P] done`);
                     onDone();
                   });
                 } catch (e) {
-                  hilog.warn(0x0001, TAG, `[P] NOT2 EXC — proceeding anyway: ${JSON.stringify(e)}`);
-                  hilog.info(0x0001, TAG, `[P] done`);
+                  appLog.warn(TAG, `[P] NOT2 EXC — proceeding anyway: ${JSON.stringify(e)}`);
+                  appLog.info(TAG, `[P] done`);
                   onDone();
                 }
               }, 200);
@@ -272,7 +272,7 @@ export class BleClient {
       if (attempt < 10) {
         setTimeout(() => this.writeNot1(data, attempt + 1), 200);
       } else {
-        hilog.warn(0x0001, TAG, `[W] NOT1 dropped — write slot busy`);
+        appLog.warn(TAG, `[W] NOT1 dropped — write slot busy`);
       }
       return;
     }
@@ -291,7 +291,7 @@ export class BleClient {
       pending.uuid = uuid;
       pending.data = data;
       this.pendingWrite = pending;
-      hilog.warn(0x0001, TAG, `[W] QUEUED ${uuid} — write in progress`);
+      appLog.warn(TAG, `[W] QUEUED ${uuid} — write in progress`);
       return;
     }
     if (!this.gattClient) return; // torn down (cancel) — never touch a closed client
@@ -305,7 +305,7 @@ export class BleClient {
     if (client === null) return; // torn down (cancel) — never touch a closed client
     const seq = ++this.writeSeq; // token for THIS write — stale callbacks get ignored
     this.writeBusy = true;
-    hilog.info(0x0001, TAG, `[W] ${uuid} ${data.byteLength}B`);
+    appLog.info(TAG, `[W] ${uuid} ${data.byteLength}B`);
     const buf = new ArrayBuffer(data.byteLength);
     const v = new Uint8Array(buf);
     for (let i = 0; i < data.byteLength; i++) v[i] = data[i];
@@ -322,7 +322,7 @@ export class BleClient {
       this.writeTimeoutId = null;
       this.writeBusy = false;
       this.writeTimeoutStreak++;
-      hilog.warn(0x0001, TAG, `[W] TIMEOUT #${this.writeTimeoutStreak} reset writeBusy for ${uuid}`);
+      appLog.warn(TAG, `[W] TIMEOUT #${this.writeTimeoutStreak} reset writeBusy for ${uuid}`);
       if (this.writeTimeoutStreak >= 3) {
         this.writeTimeoutStreak = 0;
         this.emit(new BleError(`Write timeout: ${uuid}`));
@@ -360,13 +360,13 @@ export class BleClient {
           // error (2900099 / "Inner error"), so flag the GEO uuid to keep the
           // drop visible in logs.
           if (uuid === GEO) {
-            hilog.warn(0x0001, TAG, `[W] ERR GEO ${err.code}: ${err.message} — sleep/power link drop`);
+            appLog.warn(TAG, `[W] ERR GEO ${err.code}: ${err.message} — sleep/power link drop`);
           } else {
-            hilog.error(0x0001, TAG, `[W] ERR ${uuid} ${err.code}: ${err.message}`);
+            appLog.error(TAG, `[W] ERR ${uuid} ${err.code}: ${err.message}`);
           }
           this.emit(new BleError(`Write ${uuid}: ${err.message}`, err.code));
         }
-        else { hilog.info(0x0001, TAG, `[W] OK`); this.emit(new BleWriteDone(uuid, 0)); }
+        else { appLog.info(TAG, `[W] OK`); this.emit(new BleWriteDone(uuid, 0)); }
         // Flush the buffered (newest-wins) write now that the slot is free.
         if (this.pendingWrite !== null) {
           if (this.gattClient !== null) {
@@ -382,7 +382,7 @@ export class BleClient {
       const be = e as BusinessError;
       this.writeBusy = false;
       if (this.writeTimeoutId !== null) { clearTimeout(this.writeTimeoutId); this.writeTimeoutId = null; }
-      hilog.error(0x0001, TAG, `[W] SYNC-THROW ${uuid} ${be.code}: ${be.message}`);
+      appLog.error(TAG, `[W] SYNC-THROW ${uuid} ${be.code}: ${be.message}`);
       this.emit(new BleError(`Write ${uuid}: ${be.message}`, be.code));
     }
   }

@@ -1,5 +1,5 @@
 import { ble, connection } from '@kit.ConnectivityKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../service/AppLog';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 const TAG = 'HarmoNiLink-BleScanner';
@@ -72,7 +72,7 @@ export class BleScanner {
   private withClassicActive: boolean = false;
 
   startScan(listener: ScanListener, withClassic: boolean = true): void {
-    hilog.info(0x0001, TAG, `=== startScan(withClassic=${withClassic}) ===`);
+    appLog.info(TAG, `=== startScan(withClassic=${withClassic}) ===`);
     this.scanListener = listener;
     this.discoveredCameras.clear();
     this.isScanning = true;
@@ -94,23 +94,23 @@ export class BleScanner {
   }
 
   private selfTest(): void {
-    hilog.info(0x0001, TAG, `--- SELF-TEST ---`);
+    appLog.info(TAG, `--- SELF-TEST ---`);
     try {
       const wasDiscovering = connection.isBluetoothDiscovering();
-      hilog.info(0x0001, TAG, `  isBluetoothDiscovering: ${wasDiscovering}`);
+      appLog.info(TAG, `  isBluetoothDiscovering: ${wasDiscovering}`);
     } catch (e) {
-      hilog.info(0x0001, TAG, `  isBluetoothDiscovering threw: ${JSON.stringify(e)}`);
+      appLog.info(TAG, `  isBluetoothDiscovering threw: ${JSON.stringify(e)}`);
     }
-    hilog.info(0x0001, TAG, `--- SELF-TEST DONE ---`);
+    appLog.info(TAG, `--- SELF-TEST DONE ---`);
   }
 
   private tryClassicDiscovery(): void {
-    hilog.info(0x0001, TAG, `[CLASSIC] starting...`);
+    appLog.info(TAG, `[CLASSIC] starting...`);
     try {
       if (this.classicDeviceFindCb) { try { connection.off('bluetoothDeviceFind', this.classicDeviceFindCb); } catch (e) {} }
       this.classicDeviceFindCb = (data: Object) => {
         const arr = data as string[];
-        hilog.info(0x0001, TAG, `[CLASSIC v17] FIRED! ${arr.length} devices: [${arr.join(', ')}]`);
+        appLog.info(TAG, `[CLASSIC v17] FIRED! ${arr.length} devices: [${arr.join(', ')}]`);
         for (let i = 0; i < arr.length; i++) {
           const cId = arr[i];
           this.add(cId, `BT-device-${i}`, 0, false);
@@ -121,7 +121,7 @@ export class BleScanner {
       if (this.classicDiscoveryCb) { try { connection.off('discoveryResult', this.classicDiscoveryCb); } catch (e) {} }
       this.classicDiscoveryCb = (data: Object) => {
         const arr = data as Object[];
-        hilog.info(0x0001, TAG, `[CLASSIC v18] FIRED! ${arr.length} results`);
+        appLog.info(TAG, `[CLASSIC v18] FIRED! ${arr.length} results`);
         for (let i = 0; i < arr.length; i++) {
           const d = arr[i] as Record<string, Object>;
           const cName = (d['deviceName'] as string) ?? `BT-${i}`;
@@ -136,25 +136,25 @@ export class BleScanner {
       connection.on('discoveryResult', this.classicDiscoveryCb);
 
       const wasDiscovering = connection.isBluetoothDiscovering();
-      hilog.info(0x0001, TAG, `[CLASSIC] wasDiscovering=${wasDiscovering}`);
+      appLog.info(TAG, `[CLASSIC] wasDiscovering=${wasDiscovering}`);
 
       if (!wasDiscovering) {
         connection.startBluetoothDiscovery();
-        hilog.info(0x0001, TAG, `[CLASSIC] startBluetoothDiscovery() called`);
+        appLog.info(TAG, `[CLASSIC] startBluetoothDiscovery() called`);
       }
 
       // Check after 1 second if discovery actually started
       setTimeout(() => {
         const nowDiscovering = connection.isBluetoothDiscovering();
-        hilog.info(0x0001, TAG, `[CLASSIC] after 1s: isDiscovering=${nowDiscovering}`);
+        appLog.info(TAG, `[CLASSIC] after 1s: isDiscovering=${nowDiscovering}`);
         if (!nowDiscovering) {
-          hilog.error(0x0001, TAG, `[CLASSIC] DISCOVERY DID NOT START!`);
+          appLog.error(TAG, `[CLASSIC] DISCOVERY DID NOT START!`);
         }
       }, 1000);
 
     } catch (err) {
       const e = err as BusinessError;
-      hilog.error(0x0001, TAG, `[CLASSIC] FAILED: ${e.code} ${e.message}`);
+      appLog.error(TAG, `[CLASSIC] FAILED: ${e.code} ${e.message}`);
     }
   }
 
@@ -185,12 +185,12 @@ export class BleScanner {
             const svcs = (sr['serviceUuids'] as string[] ?? []) as string[];
             const svcHit = svcs.some((u: string) => u.toUpperCase().includes('DE00'));
             const mdev = parseManufacturerDevice(sr);
-            hilog.info(0x0001, TAG,
+            appLog.info(TAG,
               `[NEW BLE] result[${i}]: id=${id} name='${name}' rssi=${rssi} svcUuids=[${svcs.join(',')}] nikon=${svcHit} dev=${mdev !== undefined ? mdev : '-'}`);
             this.add(id, name, rssi, svcHit, mdev);
           }
         } else {
-          hilog.info(0x0001, TAG, `[NEW BLE] no scanResult in report, keys=[${Object.keys(r).join(',')}]`);
+          appLog.info(TAG, `[NEW BLE] no scanResult in report, keys=[${Object.keys(r).join(',')}]`);
         }
       });
       const opts: ble.ScanOptions = {
@@ -198,10 +198,10 @@ export class BleScanner {
         matchMode: ble.MatchMode.MATCH_MODE_AGGRESSIVE,
       };
       this.bleScanner.startScan(null, opts);
-      hilog.info(0x0001, TAG, `[NEW BLE] startScan(null) OK`);
+      appLog.info(TAG, `[NEW BLE] startScan(null) OK`);
     } catch (err) {
       const e = err as BusinessError;
-      hilog.error(0x0001, TAG, `[NEW BLE] FAILED: ${e.code} ${e.message}`);
+      appLog.error(TAG, `[NEW BLE] FAILED: ${e.code} ${e.message}`);
     }
   }
 
@@ -262,11 +262,11 @@ export class BleScanner {
     // "same camera twice" symptom is debuggable instead of silent.
     for (const c of this.discoveredCameras.values()) {
       if (c.deviceId !== deviceId && c.deviceName === deviceName) {
-        hilog.warn(0x0001, TAG,
+        appLog.warn(TAG,
           `[VIRTUAL-MAC?] name='${deviceName}' seen as ${c.deviceId} AND ${deviceId}`);
       }
     }
-    hilog.info(0x0001, TAG, `[ADD] id=${deviceId} name='${deviceName}' rssi=${rssi} nikon=${isNikonByUuid}`);
+    appLog.info(TAG, `[ADD] id=${deviceId} name='${deviceName}' rssi=${rssi} nikon=${isNikonByUuid}`);
     this.discoveredCameras.set(deviceId, {
       deviceId, deviceName: deviceName || deviceId, rssi,
       hasManufacturerData: manufacturerDevice !== undefined, isConnectable: false,

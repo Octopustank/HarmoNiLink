@@ -23,7 +23,7 @@
  */
 import { common, bundleManager } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
 import { cameraService } from './CameraService';
 import { SlaCell, SlaSev } from '../data/SlaTracker';
 import { CommentDialog, RatingDialogOutcome } from '../components/CommentDialog';
@@ -67,40 +67,40 @@ export class RatingPrompt {
       const debug = RatingPrompt.isDebugBuild();
 
       if (cameraService.wasRatingShown()) {
-        if (debug) hilog.info(0x0001, TAG, '[RATING] G1 not met — already tapped 去评分');
+        if (debug) appLog.info(TAG, '[RATING] G1 not met — already tapped 去评分');
         return;
       }
       if (!cameraService.hasDownlink()) {
-        if (debug) hilog.info(0x0001, TAG, '[RATING] G2 not met — no downlink yet');
+        if (debug) appLog.info(TAG, '[RATING] G2 not met — no downlink yet');
         return;
       }
       const firstTs = cameraService.getFirstDownlinkTs();
       if (firstTs <= 0 || now - firstTs < RATING_MIN_AGE_MS) {
-        if (debug) hilog.info(0x0001, TAG, `[RATING] G3 not met — age=${firstTs > 0 ? now - firstTs : -1}ms`);
+        if (debug) appLog.info(TAG, `[RATING] G3 not met — age=${firstTs > 0 ? now - firstTs : -1}ms`);
         return;
       }
       const redCells = await RatingPrompt.countRedCells(infoCameraName);
       if (redCells > RATING_MAX_RED_CELLS) {
-        if (debug) hilog.info(0x0001, TAG, `[RATING] G4 not met — red=${redCells}`);
+        if (debug) appLog.info(TAG, `[RATING] G4 not met — red=${redCells}`);
         return;
       }
       const attempts = cameraService.getRatingAttempts();
       if (attempts >= RATING_MAX_ATTEMPTS) {
         // Cap reached once and for all — persist it so G1 answers faster.
         cameraService.markRatingShown();
-        if (debug) hilog.info(0x0001, TAG, `[RATING] G6 not met — attempts=${attempts} (now permanent)`);
+        if (debug) appLog.info(TAG, `[RATING] G6 not met — attempts=${attempts} (now permanent)`);
         return;
       }
       const lastTs = cameraService.getRatingLastTs();
       if (lastTs > 0 && now - lastTs < RATING_PROMPT_COOLDOWN_MS) {
-        if (debug) hilog.info(0x0001, TAG, `[RATING] G5 not met — last dialog ${now - lastTs}ms ago`);
+        if (debug) appLog.info(TAG, `[RATING] G5 not met — last dialog ${now - lastTs}ms ago`);
         return;
       }
 
       if (debug) {
         // Debug: toast only (AppGallery can't validate an unsigned build); log
         // the inputs so each gate can be verified on-device.
-        hilog.info(0x0001, TAG, `[RATING] all gates passed — firstTs=${firstTs} red=${redCells}`);
+        appLog.info(TAG, `[RATING] all gates passed — firstTs=${firstTs} red=${redCells}`);
         const win0 = await window.getLastWindow(ctx);
         win0.getUIContext().getPromptAction().showToast({ message: '评分弹窗触发（debug 验证）', duration: 2000 });
         return;
@@ -116,7 +116,7 @@ export class RatingPrompt {
         // 'transient' → persist nothing; the next natural trigger retries.
       });
     } catch (err) {
-      hilog.warn(0x0001, TAG, 'rating prompt failed: ' + JSON.stringify(err));
+      appLog.warn(TAG, 'rating prompt failed: ' + JSON.stringify(err));
     }
   }
 }

@@ -6,7 +6,7 @@
  *
  * Based on nsg/m5stack-core2/lib/blowfish + nsg/android BlowfishHasher.kt
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../../service/AppLog';
 
 const TAG = 'HarmoNiLink-BlowfishHasher';
 
@@ -207,7 +207,7 @@ function encryptBlockCore(hi: number, lo: number): [number, number] {
 
 function initBfish(): void {
   if (bfishReady) return;
-  hilog.info(0x0001, TAG, '[INIT] Starting Blowfish key schedule...');
+  appLog.info(TAG, '[INIT] Starting Blowfish key schedule...');
 
   pbox = PBOX_INIT.slice();
   sboxes = [SBOX0.slice(), SBOX1.slice(), SBOX2.slice(), SBOX3.slice()];
@@ -238,7 +238,7 @@ function initBfish(): void {
   }
 
   bfishReady = true;
-  hilog.info(0x0001, TAG, '[INIT] Blowfish key schedule complete');
+  appLog.info(TAG, '[INIT] Blowfish key schedule complete');
 }
 
 export class BlowfishHasher {
@@ -251,7 +251,7 @@ export class BlowfishHasher {
       throw new Error(`BlowfishHasher: blocks length must be even, got ${blocks.length}`);
     }
 
-    hilog.info(0x0001, TAG, `[HASH] start: ${blocks.length} blocks`);
+    appLog.info(TAG, `[HASH] start: ${blocks.length} blocks`);
 
     let left: number = 0x01020304;
     let right: number = 0x05060708;
@@ -260,14 +260,14 @@ export class BlowfishHasher {
       const inL: number = (blocks[i] ^ left) >>> 0;
       const inR: number = (blocks[i + 1] ^ right) >>> 0;
 
-      hilog.info(0x0001, TAG,
+      appLog.info(TAG,
         `[HASH] step ${i / 2}: in=(0x${(inL>>>0).toString(16)}, 0x${(inR>>>0).toString(16)})`);
 
       const enc = encryptBlockCore(inL, inR);
       left = enc[0]; right = enc[1];
     }
 
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[HASH] result: (0x${(left>>>0).toString(16)}, 0x${(right>>>0).toString(16)})`);
 
     return [left >>> 0, right >>> 0];

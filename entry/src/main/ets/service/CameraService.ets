@@ -21,7 +21,7 @@
  *
  * Based on nsg/android/.../CameraConnectionService.kt
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
 import { common } from '@kit.AbilityKit';
 import { PairedCamera, NikonPairingEngine } from '../ble/protocol/NikonPairingEngine';
 import { BleScanner, DiscoveredCamera } from '../ble/BleScanner';
@@ -182,7 +182,7 @@ export class CameraService {
    * turning it off stops that camera's pending reconnect. */
   setKeepAlive(name: string, on: boolean): void {
     this.prefs.setKeepAliveRuntime(name, on);
-    hilog.info(0x0001, TAG, `[RECONNECT] keep-alive ${on ? 'on' : 'off'} for '${name}'`);
+    appLog.info(TAG, `[RECONNECT] keep-alive ${on ? 'on' : 'off'} for '${name}'`);
     if (on) {
       // Toggle ON = a fresh user attempt: re-arm the "camera waiting for
       // another device" hint for this round (retries within the round stay silent).
@@ -325,12 +325,12 @@ export class CameraService {
   requestOwnership(source: OperationOwner): boolean {
     if (this.owner === 'none') { this.owner = source; return true; }
     if (this.owner === source) { return true; } // already owned by same caller
-    hilog.warn(0x0001, TAG, `[OWNER] request denied: ${source} (active: ${this.owner})`);
+    appLog.warn(TAG, `[OWNER] request denied: ${source} (active: ${this.owner})`);
     return false;
   }
 
   releaseOwnership(): void {
-    hilog.info(0x0001, TAG, `[OWNER] released: ${this.owner}`);
+    appLog.info(TAG, `[OWNER] released: ${this.owner}`);
     this.owner = 'none';
     // Re-broadcast a global event so listeners refresh their ownership mirror.
     // The caller's setState usually fires BEFORE this (while owner is still the
@@ -370,7 +370,7 @@ export class CameraService {
 
   startPairingScan(): boolean {
     if (!this.requestOwnership('pairing')) return false;
-    hilog.info(0x0001, TAG, '[CHECKPOINT] startPairingScan() called');
+    appLog.info(TAG, '[CHECKPOINT] startPairingScan() called');
     this.discoveredList = [];
     this.pairScanActive = true;
     this.broadcastSessionState('', ConnectionState.Scanning, '正在扫描设备…');
@@ -471,7 +471,7 @@ export class CameraService {
 
   startReconnect(camera: PairedCamera): boolean {
     if (!this.canConnectMore()) {
-      hilog.warn(0x0001, TAG,
+      appLog.warn(TAG,
         `[CONN] limit reached (${this.getConnectedCount()}/${MAX_CONNECTIONS}) — refused ${camera.name}`);
       return false;
     }
@@ -557,7 +557,7 @@ export class CameraService {
     this.prefs.setGpsMode(mode);
     this.gps.setMode(mode);
     this.sla.setGeoIntervalMs(GPS_MODE_PRESETS[mode].maxGeoIntervalMs);
-    hilog.info(0x0001, TAG, `[GPS] sampling mode applied: ${GPS_MODE_PRESETS[mode].label}`);
+    appLog.info(TAG, `[GPS] sampling mode applied: ${GPS_MODE_PRESETS[mode].label}`);
   }
 
   /** Called once prefs are ready: apply the persisted mode (dispatcher
@@ -569,7 +569,7 @@ export class CameraService {
       if (preset === undefined) return; // corrupted persisted value — keep default
       this.gps.setMode(mode);
       this.sla.setGeoIntervalMs(preset.maxGeoIntervalMs);
-      hilog.info(0x0001, TAG, `[GPS] persisted sampling mode applied: ${preset.label}`);
+      appLog.info(TAG, `[GPS] persisted sampling mode applied: ${preset.label}`);
     });
   }
 
@@ -621,7 +621,7 @@ export class CameraService {
     this.refreshGps();
     this.gps.setGeoIntent(this.hasKeepAliveIntent());
     this.notifyDevicesChanged();
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] config imported: controllerName=${controllerName} cameras=${cameras.length}`);
   }
 
@@ -697,7 +697,7 @@ export class CameraService {
   // ==================== Lifecycle (App Background/Foreground) ====================
 
   onAppBackground(): void {
-    hilog.info(0x0001, TAG, '[LIFECYCLE] App → Background');
+    appLog.info(TAG, '[LIFECYCLE] App → Background');
     this.gps.isForeground = false;
     this.sla.flushAll(); // persist SLA before the process may be suspended
     if (this.getReadySessions().length > 0) {
@@ -710,7 +710,7 @@ export class CameraService {
   }
 
   onAppForeground(): void {
-    hilog.info(0x0001, TAG, '[LIFECYCLE] App → Foreground');
+    appLog.info(TAG, '[LIFECYCLE] App → Foreground');
     this.gps.isForeground = true;
     if (this.getReadySessions().length > 0) {
       this.gps.stop();
@@ -725,7 +725,7 @@ export class CameraService {
 
   /** Broadcast a per-camera (or global, name='') state change to all listeners. */
   broadcastSessionState(cameraName: string, state: ConnectionState, message: string): void {
-    hilog.info(0x0001, TAG, `[CHECKPOINT] STATE: [${cameraName || '(global)'}] ${state} — ${message}`);
+    appLog.info(TAG, `[CHECKPOINT] STATE: [${cameraName || '(global)'}] ${state} — ${message}`);
     // A camera reaching Ready means the link is restored — the keeper clears
     // the interrupt latch / pending notice so the NEXT revocation re-notifies.
     if (state === ConnectionState.Ready) {

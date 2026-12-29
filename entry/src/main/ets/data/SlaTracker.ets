@@ -50,7 +50,7 @@
  *   - flush() is the unconditional last-line-of-defense persist for
  *     onAppBackground / onDestroy.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../service/AppLog';
 
 const TAG = 'HarmoNiLink-SlaTracker';
 
@@ -165,7 +165,7 @@ export class SlaTracker {
         slot.flags = r.flags;
       }
     } catch (err) {
-      hilog.warn(0x0001, TAG, 'load parse error: ' + JSON.stringify(err));
+      appLog.warn(TAG, 'load parse error: ' + JSON.stringify(err));
     }
   }
 

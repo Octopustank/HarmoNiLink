@@ -24,7 +24,7 @@
  * Logs carry a per-camera `[name] ` prefix via slog() so multi-camera traces
  * stay attributable.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { window } from '@kit.ArkUI';
 import { PairedCamera } from '../ble/protocol/NikonPairingEngine';
@@ -210,17 +210,17 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     // they only defer to the classic-BONDING phase (radio-exclusive). A pairing
     // scan/handshake runs fine in parallel with a connect.
     if (this.hub.isPairingBonding()) {
-      hilog.warn(0x0001, TAG, `${this.slog()}startReconnect deferred — bonding in progress`);
+      appLog.warn(TAG, `${this.slog()}startReconnect deferred — bonding in progress`);
       return false;
     }
     // Re-entry guard: a double-tap would otherwise open two GATT clients and
     // two scan sessions racing each other.
     if (this.state === ConnectionState.Scanning || this.state === ConnectionState.Connecting
       || this.state === ConnectionState.Discovering || this.state === ConnectionState.Pairing) {
-      hilog.warn(0x0001, TAG, `${this.slog()}startReconnect ignored — operation already in progress`);
+      appLog.warn(TAG, `${this.slog()}startReconnect ignored — operation already in progress`);
       return false;
     }
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `${this.slog()}startReconnect: name='${camera.name}' addr=${camera.address}`);
 
     this.isPairMode = false;
@@ -264,7 +264,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
         return;
       }
       this.hub.unwatchReconnect(camera.name);
-      hilog.info(0x0001, TAG, `${this.slog()}reconnect scan timeout, using saved address`);
+      appLog.info(TAG, `${this.slog()}reconnect scan timeout, using saved address`);
       // Saved-address POKE: wake the camera into re-advertising, not a real
       // connect. A stale address hangs silently — give it only 30s, not the
       // full devMatch 60s (its failure is expected, don't make the user wait).
@@ -283,7 +283,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
   onReconnectFound(found: DiscoveredCamera, camera: PairedCamera, devMatch: boolean): void {
     if (this.state !== ConnectionState.Scanning) return; // already timed out → fallback path
     this.clearScanFallbackTimer(); // the 10s saved-address poke must not fire anymore
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `${this.slog()}reconnect scan found: newAddr=${found.deviceId} savedAddr=${camera.address} devMatch=${devMatch}`);
     const updated = new PairedCamera(
       camera.name, found.deviceId, camera.addressType,
@@ -299,10 +299,10 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
 
   selectDiscoveredCamera(camera: DiscoveredCamera): void {
     if (this.hub.getOwner() !== 'pairing') {
-      hilog.warn(0x0001, TAG, '[OWNER] selectDiscoveredCamera ignored — not pairing owner');
+      appLog.warn(TAG, '[OWNER] selectDiscoveredCamera ignored — not pairing owner');
       return;
     }
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] selectDiscoveredCamera: name='${camera.deviceName}' id=${camera.deviceId}`);
 
     // Stop the PAIRING scan only — never the shared reconnect scan riding the
@@ -314,7 +314,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     const saved = this.hub.prefs.loadSavedCamerasSync();
     const matched = saved.find((c: PairedCamera) => c.name === camera.deviceName);
     if (matched) {
-      hilog.info(0x0001, TAG, '[CHECKPOINT] Camera already paired — re-pairing');
+      appLog.info(TAG, '[CHECKPOINT] Camera already paired — re-pairing');
     }
 
     // New camera — pair mode
@@ -326,7 +326,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     // Already-paired cameras keep their saved controllerName on reconnect.
     this.controllerName = this.hub.prefs.getOrCreateControllerName();
 
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] Trying BLE connect to ${camera.deviceId}`);
     this.connectToDevice(camera.deviceId);
   }
@@ -334,7 +334,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
   // ==================== Disconnect ====================
 
   disconnect(): void {
-    hilog.info(0x0001, TAG, `${this.slog()}disconnect() called`);
+    appLog.info(TAG, `${this.slog()}disconnect() called`);
     this.clearConnectTimeout();
     if (this.pairRetryTimerId !== null) { clearTimeout(this.pairRetryTimerId); this.pairRetryTimerId = null; }
     this.pendingPairRetryUuid = '';
@@ -378,7 +378,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
    * Fully resets BLE + classic discovery + ownership so the UI returns to idle.
    */
   cancelPairing(): void {
-    hilog.info(0x0001, TAG, `${this.slog()}cancelPairing() called`);
+    appLog.info(TAG, `${this.slog()}cancelPairing() called`);
     // No scanner.stopScan() here: the pairing scan was already stopped by
     // selectDiscoveredCamera, and a bare stop would kill the shared reconnect
     // scan other sessions are watching (P0-2). disconnect() unwatches us.
@@ -412,10 +412,10 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
         || st === ConnectionState.Error || st === ConnectionState.Bonding) {
         return; // already settled — nothing to abort
       }
-      hilog.warn(0x0001, TAG, `${this.slog()}Connect watchdog fired (${connectTimeoutMs}ms) — aborting stalled connect`);
-      hilog.info(0x0001, TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=watchdog`);
+      appLog.warn(TAG, `${this.slog()}Connect watchdog fired (${connectTimeoutMs}ms) — aborting stalled connect`);
+      appLog.info(TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=watchdog`);
       this.linkLostRootMarked = true;
-      hilog.warn(0x0001, TAG, `${this.slog()}LINK LOST [ROOT] cause=watchdog`);
+      appLog.warn(TAG, `${this.slog()}LINK LOST [ROOT] cause=watchdog`);
       // Leave the shared reconnect scan for its other watchers; classic
       // discovery is only stopped when THIS session owns it (P0-2).
       this.hub.unwatchReconnect(this.cameraName);
@@ -446,32 +446,32 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       || st === ConnectionState.Bonding || st === ConnectionState.Ready;
     if (!active) {
       if (event instanceof BleError) {
-        hilog.debug(0x0001, TAG, `[CHECKPOINT] BLE Error (stale, ignored): ${event.message}`);
+        appLog.debug(TAG, `[CHECKPOINT] BLE Error (stale, ignored): ${event.message}`);
       }
       return;
     }
 
     if (event instanceof BleConnected) {
-      hilog.info(0x0001, TAG, `${this.slog()}BLE Connected`);
+      appLog.info(TAG, `${this.slog()}BLE Connected`);
       this.reconnectRetries = 0; // reset backoff on success
       this.linkLostRootMarked = false; // fresh link — clear root-cause marker
       this.not1ReadScheduled = false; // fresh link — arm the Stage 1 read probe
       this.setState(ConnectionState.Discovering, '正在发现服务…');
     } else if (event instanceof BleServicesDiscovered) {
-      hilog.info(0x0001, TAG, `${this.slog()}Services Discovered`);
+      appLog.info(TAG, `${this.slog()}Services Discovered`);
       if (this.pairingStep === 0) {
         this.pairingStep = 1;
         this.bleClient.prepare(() => {
-          hilog.info(0x0001, TAG, `${this.slog()}prepare done, beginning handshake`);
+          appLog.info(TAG, `${this.slog()}prepare done, beginning handshake`);
           this.setState(ConnectionState.Pairing, '正在进行配对…');
           // Delay to let BLE stack settle after prepare
           setTimeout(() => { this.beginHandshake(); }, 500);
         });
       } else {
-        hilog.info(0x0001, TAG, `${this.slog()}ServicesDiscovered ignored (pairingStep=${this.pairingStep})`);
+        appLog.info(TAG, `${this.slog()}ServicesDiscovered ignored (pairingStep=${this.pairingStep})`);
       }
     } else if (event instanceof BleMtuChanged) {
-      hilog.info(0x0001, TAG, `${this.slog()}MTU=${event.mtu}`);
+      appLog.info(TAG, `${this.slog()}MTU=${event.mtu}`);
     } else if (event instanceof BlePairIndication) {
       this.handlePairIndication(event.data);
     } else if (event instanceof BleNot1Notification) {
@@ -480,11 +480,11 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     } else if (event instanceof BleWriteDone) {
       this.handleWriteDone(event.uuid);
     } else if (event instanceof BleDisconnected) {
-      hilog.info(0x0001, TAG, `${this.slog()}BLE Disconnected`);
+      appLog.info(TAG, `${this.slog()}BLE Disconnected`);
       if (this.state === ConnectionState.Bonding && this.bonding.takePending()) {
         // BLE link fully down — camera should now be classic-discoverable.
         // Bonding path handles the rest; don't route to handleLinkLost.
-        hilog.info(0x0001, TAG, `${this.slog()}BLE fully down — starting classic discovery`);
+        appLog.info(TAG, `${this.slog()}BLE fully down — starting classic discovery`);
         this.bonding.begin();
         return;
       }
@@ -493,9 +493,9 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       // a watchdog kill or write error is a NESTED teardown whose root cause
       // was already logged with a [ROOT] marker — don't re-attribute it.
       if (!this.linkLostRootMarked) {
-        hilog.warn(0x0001, TAG, `${this.slog()}LINK LOST cause=disconnected`);
+        appLog.warn(TAG, `${this.slog()}LINK LOST cause=disconnected`);
       }
-      hilog.info(0x0001, TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=disconnected`);
+      appLog.info(TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=disconnected`);
       // SLA RED: camera-side link loss (same-sev repeats are no-ops, so a
       // nested teardown after a watchdog RED is harmless).
       this.hub.slaOnSignal(this.cameraName, SlaSev.RED);
@@ -509,7 +509,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       if (event.code === ERR_CAMERA_NOT_READY
         && (event.message.startsWith(UUID_PREFIX_PAIR) || event.message.startsWith(UUID_PREFIX_ID))) {
         if (this.pairRetryTimerId === null && this.pendingPairRetryPayload !== null) {
-          hilog.warn(0x0001, TAG,
+          appLog.warn(TAG,
             `${this.slog()}write rejected 2900099 (camera not ready) — retrying in ${CAMERA_NOT_READY_RETRY_MS}ms`);
           this.pairRetryTimerId = setTimeout(() => {
             this.pairRetryTimerId = null;
@@ -531,7 +531,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       // The ack is a best-effort observation/experiment; a rejected or timed-out
       // 0x2008 write must not tear down a healthy GPS link.
       if (event.message.includes('00002008')) {
-        hilog.warn(0x0001, TAG, `${this.slog()}NOT1 ack write failed — link kept: ${event.message}`);
+        appLog.warn(TAG, `${this.slog()}NOT1 ack write failed — link kept: ${event.message}`);
         return;
       }
       // === GEO write rejection is NOT a dead link ===
@@ -540,11 +540,11 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       // the link is alive). Degrade to a SLA YELLOW (data-quality problem),
       // keep the link, and let the next channel event re-attempt.
       if (event.message.startsWith(UUID_PREFIX_GEO)) {
-        hilog.warn(0x0001, TAG, `${this.slog()}GEO write rejected — camera GPS session not ready; link kept`);
+        appLog.warn(TAG, `${this.slog()}GEO write rejected — camera GPS session not ready; link kept`);
         this.hub.slaOnSignal(this.cameraName, SlaSev.YELLOW);
         return;
       }
-      hilog.error(0x0001, TAG, `${this.slog()}BLE Error: ${event.message}`);
+      appLog.error(TAG, `${this.slog()}BLE Error: ${event.message}`);
       // Link-death attribution: three-way split so a slow-waking camera's
       // death can be traced to exactly one cause. The P1 watchdog relaxation
       // (35s -> 60s) may shift it from watchdog to write timeout (3 x 10s) —
@@ -559,8 +559,8 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
         cause = 'ble-error'; userReason = '蓝牙连接错误';
       }
       this.linkLostRootMarked = true;
-      hilog.warn(0x0001, TAG, `${this.slog()}LINK LOST [ROOT] cause=${cause}`);
-      hilog.info(0x0001, TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=${cause}`);
+      appLog.warn(TAG, `${this.slog()}LINK LOST [ROOT] cause=${cause}`);
+      appLog.info(TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=${cause}`);
       // Pair-target hint: reaching Pairing means connect + service discovery
       // both succeeded — a PAIR write failure at that point almost always
       // means the camera is not treating this link as a pairing target (it is
@@ -601,11 +601,11 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     // silent (the camera never reaches Ready in this scenario, so only a
     // toggle re-arms it).
     if (!this.hub.isForeground) {
-      hilog.info(0x0001, TAG, '[CHECKPOINT] pair-target hint suppressed (background)');
+      appLog.info(TAG, '[CHECKPOINT] pair-target hint suppressed (background)');
       return;
     }
     this.pairTargetHintLatched = true; // one dialog per episode — Ready resets
-    hilog.warn(0x0001, TAG, '[CHECKPOINT] Camera may be waiting for another device — showing hint');
+    appLog.warn(TAG, '[CHECKPOINT] Camera may be waiting for another device — showing hint');
     const ctx = this.hub.getAbilityContext();
     if (!ctx) return;
     window.getLastWindow(ctx).then((win) => {
@@ -614,17 +614,17 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
         message: `相机端可能未选择本设备。请在相机【已配对设备】里，将当前设备切换为「${this.controllerName || 'HarmoNiLink'}」后重试。`,
         buttons: [{ text: '知道了', color: '#0A59F7' }]
       }).catch((e: BusinessError) => {
-        hilog.warn(0x0001, TAG, `[CHECKPOINT] Hint dialog failed: ${e.message}`);
+        appLog.warn(TAG, `[CHECKPOINT] Hint dialog failed: ${e.message}`);
       });
     }).catch((e: BusinessError) => {
-      hilog.warn(0x0001, TAG, `[CHECKPOINT] getLastWindow failed: ${e.message}`);
+      appLog.warn(TAG, `[CHECKPOINT] getLastWindow failed: ${e.message}`);
     });
   }
 
   // ==================== Handshake Logic ====================
 
   private beginHandshake(): void {
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] beginHandshake: mode=${this.isPairMode ? 'PAIR' : 'RECONNECT'}`);
 
     this.currentStage1 = this.hub.pairingEngine.createStage1(
@@ -633,7 +633,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     this.advancePairingStep(1);
 
     const data = this.currentStage1.encode();
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] Sending stage 1: ${this.currentStage1.toString()}`);
     this.pendingPairRetryUuid = UUID_PREFIX_PAIR;
     this.pendingPairRetryPayload = data;
@@ -641,29 +641,29 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
   }
 
   private handlePairIndication(data: Uint8Array): void {
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] handlePairIndication: step=${this.pairingStep} dataLen=${data.length}`);
 
     if (data.length !== 17) {
-      hilog.warn(0x0001, TAG,
+      appLog.warn(TAG,
         `[CHECKPOINT] Unexpected PAIR data length: ${data.length} (expected 17)`);
       return;
     }
 
     const msg = PairingMessage.decode(data);
-    hilog.info(0x0001, TAG, `[CHECKPOINT] Decoded: stage=${msg.stage} ${msg.toString()}`);
+    appLog.info(TAG, `[CHECKPOINT] Decoded: stage=${msg.stage} ${msg.toString()}`);
 
     if (this.pairingStep === 1 && msg.stage === 0x02) {
       // Received stage 2 — verify and build stage 3
       const stage1 = this.currentStage1;
       if (!stage1) {
-        hilog.error(0x0001, TAG, '[CHECKPOINT] No stage1 data! Aborting.');
+        appLog.error(TAG, '[CHECKPOINT] No stage1 data! Aborting.');
         return;
       }
 
       const stage3 = this.hub.pairingEngine.verifyStage2AndBuildStage3(stage1, msg);
       if (!stage3) {
-        hilog.error(0x0001, TAG, '[CHECKPOINT] Salt verification FAILED — handshake aborted');
+        appLog.error(TAG, '[CHECKPOINT] Salt verification FAILED — handshake aborted');
         // SLA RED: handshake failure.
         this.hub.slaOnSignal(this.cameraName, SlaSev.RED);
         // Release ownership + drop BLE before showing Error, otherwise the
@@ -676,7 +676,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
         return;
       }
 
-      hilog.info(0x0001, TAG, `[CHECKPOINT] Sending stage 3: ${stage3.toString()}`);
+      appLog.info(TAG, `[CHECKPOINT] Sending stage 3: ${stage3.toString()}`);
       this.bleClient.writePairMessage(stage3.encode());
       this.advancePairingStep(2);
     } else if (this.pairingStep === 2 && msg.stage === 0x04) {
@@ -687,18 +687,18 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       this.cameraSerial = serial.length > 0 && /^[\x20-\x7E]*$/.test(serial) ? serial : this.cameraName;
       this.advancePairingStep(3);
 
-      hilog.info(0x0001, TAG,
+      appLog.info(TAG,
         `[CHECKPOINT] Stage 4 received. Camera serial: '${serial}'. Waiting for NOT1 01 00...`);
 
       // Fallback: write ID after 3 seconds if no NOT1 notification
       setTimeout(() => {
         if (this.pairingStep === 3) {
-          hilog.info(0x0001, TAG, '[CHECKPOINT] No NOT1 after 3s — writing ID anyway');
+          appLog.info(TAG, '[CHECKPOINT] No NOT1 after 3s — writing ID anyway');
           this.writeControllerId();
         }
       }, 3000);
     } else {
-      hilog.warn(0x0001, TAG,
+      appLog.warn(TAG,
         `[CHECKPOINT] Unexpected PAIR stage=${msg.stage} at pairing step=${this.pairingStep}`);
     }
   }
@@ -719,15 +719,15 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     }
 
     if (!isControlPoint) {
-      hilog.info(0x0001, TAG,
+      appLog.info(TAG,
         `${this.slog()}[NOT1] source=NOT2 phase=${phase} step=${this.pairingStep} ` +
         `bytes=[${Not1Bitfield.toHex(data)}] len=${data.length} action=${action}`);
     } else if (state === null) {
-      hilog.warn(0x0001, TAG,
+      appLog.warn(TAG,
         `${this.slog()}[NOT1] source=NOT1 phase=${phase} step=${this.pairingStep} ` +
         `bytes=[${Not1Bitfield.toHex(data)}] len=${data.length} action=ignore-short`);
     } else {
-      hilog.info(0x0001, TAG,
+      appLog.info(TAG,
         `${this.slog()}[NOT1] source=NOT1 phase=${phase} step=${this.pairingStep} raw=${state.rawHex()} ` +
         `time=${state.time} location=${state.location} connection=${state.connection} ` +
         `len=${data.length} action=${action}`);
@@ -741,12 +741,12 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
   private probeNot1Read(tag: string): void {
     this.bleClient.readNot1((data: Uint8Array | null, code: number) => {
       if (data === null) {
-        hilog.warn(0x0001, TAG, `${this.slog()}[NOT1] source=READ tag=${tag} err=${code}`);
+        appLog.warn(TAG, `${this.slog()}[NOT1] source=READ tag=${tag} err=${code}`);
         return;
       }
       const state: Not1State | null = Not1Bitfield.decode(data);
       if (state === null) {
-        hilog.warn(0x0001, TAG,
+        appLog.warn(TAG,
           `${this.slog()}[NOT1] source=READ tag=${tag} bytes=[${Not1Bitfield.toHex(data)}] ` +
           `len=${data.length} action=ignore-short`);
         return;
@@ -754,7 +754,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       const willClear: boolean = NOT1_CLEAR_CONNECTION
         && state.connection === 1 && this.state === ConnectionState.Ready;
       const cleared: number = Not1Bitfield.clearConnection(state.raw);
-      hilog.info(0x0001, TAG,
+      appLog.info(TAG,
         `${this.slog()}[NOT1] source=READ tag=${tag} raw=${state.rawHex()} ` +
         `time=${state.time} location=${state.location} connection=${state.connection} ` +
         `len=${data.length} action=${willClear ? `clear-connection->0x${cleared.toString(16).padStart(4, '0')}` : 'log-only'}`);
@@ -766,7 +766,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
 
   private writeControllerId(): void {
     if (this.pairingStep >= 4) {
-      hilog.info(0x0001, TAG, 'writeControllerId: already done, skipping');
+      appLog.info(TAG, 'writeControllerId: already done, skipping');
       return;
     }
     this.advancePairingStep(4);
@@ -777,7 +777,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       nameBytes[i] = this.controllerName.charCodeAt(i);
     }
 
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] writeControllerId: '${this.controllerName}' (32 bytes, zero-padded)`);
     this.pendingPairRetryUuid = UUID_PREFIX_ID;
     this.pendingPairRetryPayload = nameBytes;
@@ -786,7 +786,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     // Fallback: proceed to bonding after 3 seconds if no write callback
     setTimeout(() => {
       if (this.pairingStep === 4) {
-        hilog.info(0x0001, TAG, '[CHECKPOINT] ID write timeout — proceeding to bonding');
+        appLog.info(TAG, '[CHECKPOINT] ID write timeout — proceeding to bonding');
         this.advancePairingStep(5);
         this.checkBondedAndFinish();
       }
@@ -794,7 +794,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
   }
 
   private handleWriteDone(uuid: string): void {
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] handleWriteDone: uuid=${uuid} step=${this.pairingStep}`);
 
     const idUuid = '00002002-3DD4-4255-8D62-6DC7B9BD5561';
@@ -802,11 +802,11 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     const geoUuid = '00002007-3DD4-4255-8D62-6DC7B9BD5561';
 
     if (uuid.toLowerCase() === idUuid.toLowerCase() && this.pairingStep === 4) {
-      hilog.info(0x0001, TAG, '[CHECKPOINT] ID write confirmed — proceeding to bonding');
+      appLog.info(TAG, '[CHECKPOINT] ID write confirmed — proceeding to bonding');
       this.advancePairingStep(5);
       this.checkBondedAndFinish();
     } else if (uuid.toLowerCase() === geoUuid.toLowerCase()) {
-      hilog.info(0x0001, TAG, '[CHECKPOINT] GEO write confirmed');
+      appLog.info(TAG, '[CHECKPOINT] GEO write confirmed');
       // SLA GREEN: a confirmed GEO write = healthy downlink.
       this.hub.slaOnDownlink(this.cameraName);
     } else if (uuid.toLowerCase() === timeUuid.toLowerCase()) {
@@ -817,11 +817,11 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
   }
 
   private checkBondedAndFinish(): void {
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] checkBondedAndFinish: mode=${this.isPairMode ? 'PAIR' : 'RECONNECT'}`);
 
     if (!this.isPairMode) {
-      hilog.info(0x0001, TAG, '[CHECKPOINT] Reconnect mode — skipping bonding');
+      appLog.info(TAG, '[CHECKPOINT] Reconnect mode — skipping bonding');
       this.onBonded();
       return;
     }
@@ -838,7 +838,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
         this.currentStage1.device, this.currentStage1.nonce, this.controllerName
       );
       this.savedCamera = camera;
-      hilog.info(0x0001, TAG,
+      appLog.info(TAG,
         `${this.slog()}Camera staged for save: ${camera.name}`);
     }
 
@@ -848,13 +848,13 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     // (D5600 takes ~2.7s to release on Android). A 5s fallback covers a
     // missed event.
     this.setState(ConnectionState.Bonding, '正在通过经典蓝牙搜索相机…');
-    hilog.info(0x0001, TAG, '[CHECKPOINT] Disconnecting BLE GATT for classic bonding');
+    appLog.info(TAG, '[CHECKPOINT] Disconnecting BLE GATT for classic bonding');
     this.bonding.markPending();
     this.bleClient.disconnect();
 
     setTimeout(() => {
       if (this.bonding.takePending() && this.state === ConnectionState.Bonding) {
-        hilog.warn(0x0001, TAG, '[CHECKPOINT] BLE disconnect event missed — starting discovery anyway');
+        appLog.warn(TAG, '[CHECKPOINT] BLE disconnect event missed — starting discovery anyway');
         this.bonding.begin();
       }
     }, 5000);
@@ -910,7 +910,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     const delays = [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000, 60000, 60000];
     const delay = delays[Math.min(this.reconnectRetries, delays.length - 1)];
     this.reconnectRetries++;
-    hilog.info(0x0001, TAG, `${this.slog()}[RECONNECT] attempt ${this.reconnectRetries} in ${delay}ms`);
+    appLog.info(TAG, `${this.slog()}[RECONNECT] attempt ${this.reconnectRetries} in ${delay}ms`);
     this.setState(ConnectionState.Idle, `正在自动重连（第 ${this.reconnectRetries} 次）…`);
     this.hub.refreshGps(); // keep GPS ticking for any remaining Ready camera
     const cam = this.savedCamera;
@@ -958,7 +958,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       this.pairingStep = 6;
       if (this.isPairMode && this.savedCamera) {
         this.hub.prefs.saveCameraSync(this.savedCamera);
-        hilog.info(0x0001, TAG, `${this.slog()}Camera saved: ${this.savedCamera.name}`);
+        appLog.info(TAG, `${this.slog()}Camera saved: ${this.savedCamera.name}`);
         this.hub.notifyDevicesChanged(); // Pairing page flips this to 已配对
       }
     } else {
@@ -977,7 +977,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       this.setState(ConnectionState.Idle, bonded ? '' : (failMessage !== '' ? failMessage : '配对失败'));
       this.hub.releaseOwnership(); // after setState so listener sees owner='pairing' for dialog
     } else {
-      hilog.info(0x0001, TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=ready`);
+      appLog.info(TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=ready`);
       this.attemptStart = 0; // attempt concluded — next disconnect isn't a connect-phase event
       this.setState(ConnectionState.Ready,
         '已连接');
@@ -987,14 +987,14 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
   }
 
   private onBonded(): void {
-    hilog.info(0x0001, TAG, `${this.slog()}onBonded()`);
+    appLog.info(TAG, `${this.slog()}onBonded()`);
     this.pairingStep = 6;
 
     // RECONNECT mode only — PAIR mode never reaches here (classic bonding is
     // handled by checkBondedAndFinish → finishBonding, which persists the
     // staged camera only on a real BONDED). Reconnects already have saved data.
     if (!this.isPairMode) {
-      hilog.info(0x0001, TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=ready`);
+      appLog.info(TAG, `${this.slog()}[TIMING] elapsed=${this.timingElapsed()}ms cause=ready`);
       this.attemptStart = 0; // attempt concluded — next disconnect isn't a connect-phase event
       this.setState(ConnectionState.Ready, '已连接');
       this.hub.refreshGps();
@@ -1026,7 +1026,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
       || state === ConnectionState.Error || state === ConnectionState.Bonding) {
       this.clearConnectTimeout();
     }
-    hilog.info(0x0001, TAG, `[CHECKPOINT] STATE: ${state} — ${message}`);
+    appLog.info(TAG, `[CHECKPOINT] STATE: ${state} — ${message}`);
     this.hub.broadcastSessionState(this.cameraName, state, message);
   }
 
@@ -1035,7 +1035,7 @@ export class CameraSession implements GpsWriteTarget, ClassicBondingHost {
     if (this.state === ConnectionState.Pairing) {
       // Handshake progressed inside the Pairing state — re-broadcast so the
       // pairing tab refreshes its (x/4) display immediately.
-      hilog.info(0x0001, TAG, `[CHECKPOINT] pairingStep=${step} (re-broadcast)`);
+      appLog.info(TAG, `[CHECKPOINT] pairingStep=${step} (re-broadcast)`);
       this.hub.broadcastSessionState(this.cameraName, this.state, this.statusMessage);
     }
   }

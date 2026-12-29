@@ -10,7 +10,7 @@
  * first user action (scan / connect) — never at app startup, so the
  * first-launch privacy dialog can't swallow them.
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from './AppLog';
 import { common, abilityAccessCtrl } from '@kit.AbilityKit';
 import type { Permissions } from '@ohos.abilityAccessCtrl';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -50,7 +50,7 @@ export class PermissionsGateway {
       }
       if (needed.length === 0) return true;
 
-      hilog.info(0x0001, TAG, `[PERM] requesting ${needed.length} permission(s): ${needed.join(', ')}`);
+      appLog.info(TAG, `[PERM] requesting ${needed.length} permission(s): ${needed.join(', ')}`);
       const result = await atManager.requestPermissionsFromUser(ctx, needed);
       const authResults = result.authResults;
 
@@ -58,11 +58,11 @@ export class PermissionsGateway {
       for (let i = 0; i < authResults.length; i++) {
         if (authResults[i] !== 0) allGranted = false;
       }
-      hilog.info(0x0001, TAG, `[PERM] batch result: ${authResults.join(', ')} allGranted=${allGranted}`);
+      appLog.info(TAG, `[PERM] batch result: ${authResults.join(', ')} allGranted=${allGranted}`);
 
       return allGranted;
     } catch (err) {
-      hilog.warn(0x0001, TAG, `[PERM] request failed: ${JSON.stringify(err)}`);
+      appLog.warn(TAG, `[PERM] request failed: ${JSON.stringify(err)}`);
       return false;
     }
   }
@@ -75,7 +75,7 @@ export class PermissionsGateway {
       const check = atManager.checkAccessTokenSync as Function;
       return check(ctx.applicationInfo.accessTokenId, BACKGROUND_LOCATION_PERMISSION) === 0;
     } catch (err) {
-      hilog.warn(0x0001, TAG, `[PERM] background check error: ${JSON.stringify(err)}`);
+      appLog.warn(TAG, `[PERM] background check error: ${JSON.stringify(err)}`);
       return false;
     }
   }
@@ -87,12 +87,12 @@ export class PermissionsGateway {
       const atManager = abilityAccessCtrl.createAtManager();
       const req = atManager.requestPermissionOnSetting as Function;
       req(ctx, [BACKGROUND_LOCATION_PERMISSION]).then((statuses: number[]) => {
-        hilog.info(0x0001, TAG, `[PERM] on-setting result: ${statuses.join(', ')}`);
+        appLog.info(TAG, `[PERM] on-setting result: ${statuses.join(', ')}`);
       }).catch((err: BusinessError) => {
-        hilog.warn(0x0001, TAG, `[PERM] requestPermissionOnSetting failed: ${err.message}`);
+        appLog.warn(TAG, `[PERM] requestPermissionOnSetting failed: ${err.message}`);
       });
     } catch (err) {
-      hilog.warn(0x0001, TAG, `[PERM] requestPermissionOnSetting exception: ${JSON.stringify(err)}`);
+      appLog.warn(TAG, `[PERM] requestPermissionOnSetting exception: ${JSON.stringify(err)}`);
     }
   }
 }

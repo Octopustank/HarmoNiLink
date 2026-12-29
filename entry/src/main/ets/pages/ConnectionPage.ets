@@ -14,7 +14,7 @@
  *
  * MessagesCommonView pattern (requires HdsNavigation ancestor).
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog, LOG_RETENTION_LIMIT } from '../service/AppLog';
 import { bundleManager, common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
@@ -23,15 +23,20 @@ import { ConnectionState, CameraStateEvent } from '../service/ConnectionTypes';
 import { GpsMode, GpsModePreset, GPS_MODE_PRESETS } from '../service/GpsDispatcher';
 import { RatingPrompt } from '../service/RatingPrompt';
 import { ConfigTransfer, ConfigSnapshot } from '../service/ConfigTransfer';
+import { LogExport } from '../service/LogExport';
 import { PairedCamera } from '../ble/protocol/NikonPairingEngine';
 import { SlaCell } from '../data/SlaTracker';
-import { HdsNavDestination, ScrollEffectType, hdsMaterial, HdsListItem, HdsNavigation, HdsNavigationTitleMode, IconStyleMode } from '@kit.UIDesignKit';
+import { HdsNavDestination, ScrollEffectType, hdsMaterial, HdsListItem, HdsNavigation, HdsNavigationTitleMode, HdsNavigationMenuItemOptions, IconStyleMode } from '@kit.UIDesignKit';
 import { SwipeDeleteTriggerType } from '@hms.hds.HdsStyle';
 import { DeviceHealthSheet } from '../components/DeviceHealthSheet';
 import { AboutSheet } from '../components/AboutSheet';
 import { CommentDialog } from '../components/CommentDialog';
 
 const TAG = 'HarmoNiLink-ConnectionPage';
+
+// Clears the sheet's embedded HdsNavigation MODAL title bar (same 80vp gap as
+// AboutSheet / DeviceHealthSheet; see SHEET_TITLE_BAR_HEIGHT there).
+const LOG_SHEET_TOP_GAP: number = 80;
 
 // Select dropdown options derived from the mode preset table (single source).
 const GPS_MODE_OPTIONS: SelectOption[] = GPS_MODE_PRESETS.map((p: GpsModePreset): SelectOption => {
@@ -49,10 +54,10 @@ interface CameraStatus {
 export struct ConnectionPage {
   @State savedCameras: PairedCamera[] = [];
   @State cameraStatuses: CameraStatus[] = [];
-  @State logMessages: string[] = [];
-  @State showLogs: boolean = false;
+  @State logText: string = '';
+  @State logCount: number = 0;
   @State showSheet: boolean = false; // 半模态 sheet（关于 / 设备信息）— 单实例，避免两个 bindSheet 互相干扰
-  @State sheetKind: string = 'about'; // 'about' | 'info'
+  @State sheetKind: string = 'about'; // 'about' | 'info' | 'logs'
   // API 26 immersive system material for the shared half-modal sheet
   // (官方示例10). apiAvailable gates the whole 26-only uiMaterial surface so
   // the initializer is safe on API 23 devices; isImmersiveMaterialSupported
@@ -98,9 +103,10 @@ export struct ConnectionPage {
   private listScroller: ListScroller = new ListScroller();
   private gpsTimer: number = -1;
   private offStateListener: (() => void) | null = null;
+  private offLogListener: (() => void) | null = null;
 
   aboutToAppear(): void {
-    hilog.info(0x0001, TAG, '[CHECKPOINT] ConnectionPage aboutToAppear');
+    appLog.info(TAG, '[CHECKPOINT] ConnectionPage aboutToAppear');
     this.loadAppVersion();
     this.loadSavedCameras();
     this.controllerName = cameraService.getControllerName();
@@ -110,8 +116,6 @@ export struct ConnectionPage {
       if (event.cameraName !== '') {
         this.updateCameraStatus(event.cameraName, event.state, event.message);
       }
-      this.logMessages = [...this.logMessages.slice(-49),
-        `[${new Date().toLocaleTimeString()}] [${event.cameraName || '全局'}] ${event.state}: ${event.message}`];
       // Title bar subtitle — show progress only for our own operations
       if (cameraService.isPairingBonding()) {
         this.titleSub = '正在经典蓝牙绑定';
@@ -126,6 +130,7 @@ export struct ConnectionPage {
         this.loadSavedCameras();
       }
     });
+    this.offLogListener = appLog.onChange(() => { this.refreshLogView(); });
     this.gpsTimer = setInterval(() => { this.syncGps(); }, 1000);
     // GPS sampling mode mirror — re-read once prefs have certainly landed.
     this.gpsMode = cameraService.getGpsModeSync();
@@ -140,6 +145,7 @@ export struct ConnectionPage {
   aboutToDisappear(): void {
     if (this.gpsTimer !== -1) { clearInterval(this.gpsTimer); this.gpsTimer = -1; }
     if (this.offStateListener) { this.offStateListener(); this.offStateListener = null; }
+    if (this.offLogListener) { this.offLogListener(); this.offLogListener = null; }
   }
 
   private updateCameraStatus(name: string, state: ConnectionState, message: string): void {
@@ -165,7 +171,7 @@ export struct ConnectionPage {
       ].join('\n'),
       buttons: [{ text: '知道了', color: $r('app.color.brand') }]
     }).catch((e: Error) => {
-      hilog.warn(0x0001, TAG, `mode info dialog err: ${e.message}`);
+      appLog.warn(TAG, `mode info dialog err: ${e.message}`);
     });
   }
 
@@ -181,7 +187,7 @@ export struct ConnectionPage {
         message: GPS_MODE_PRESETS[mode].toast, duration: 2500
       });
     } catch (e) {
-      hilog.warn(0x0001, TAG, `mode toast err: ${(e as Error).message}`);
+      appLog.warn(TAG, `mode toast err: ${(e as Error).message}`);
     }
   }
 
@@ -211,7 +217,7 @@ export struct ConnectionPage {
         try {
           this.getUIContext().getPromptAction().showToast({ message: '正在经典蓝牙绑定，请稍后再开启连接', duration: 2000 });
         } catch (e) {
-          hilog.warn(0x0001, TAG, `bonding toast err: ${(e as Error).message}`);
+          appLog.warn(TAG, `bonding toast err: ${(e as Error).message}`);
         }
         this.revertToggle();
         return;
@@ -227,7 +233,7 @@ export struct ConnectionPage {
             message: `已达连接上限（${cameraService.getConnectedCount()} 台），请先关闭其他相机的连接开关`, duration: 2500
           });
         } catch (e) {
-          hilog.warn(0x0001, TAG, `limit toast err: ${(e as Error).message}`);
+          appLog.warn(TAG, `limit toast err: ${(e as Error).message}`);
         }
         this.revertToggle();
         return;
@@ -248,7 +254,7 @@ export struct ConnectionPage {
           }
           this.startPendingConnect(cam);
         }).catch((e: Error) => {
-          hilog.warn(0x0001, TAG, `Multi-cam warn dialog err: ${e.message}`);
+          appLog.warn(TAG, `Multi-cam warn dialog err: ${e.message}`);
           this.startPendingConnect(cam); // dialog failed — don't block the user
         });
         return;
@@ -294,7 +300,7 @@ export struct ConnectionPage {
             cameraService.startReconnect(cam);
           }
         }).catch((e: Error) => {
-          hilog.warn(0x0001, TAG, `Connect hint dialog err: ${e.message}`);
+          appLog.warn(TAG, `Connect hint dialog err: ${e.message}`);
         });
       } else {
         cameraService.startReconnect(cam);
@@ -333,7 +339,7 @@ export struct ConnectionPage {
       this.savedCameras = cams.slice(); // new array ref so ForEach re-diffs
       this.reconcileConnections();
     }
-    catch (e) { hilog.warn(0x0001, TAG, `loadSavedCameras err: ${JSON.stringify(e)}`); }
+    catch (e) { appLog.warn(TAG, `loadSavedCameras err: ${JSON.stringify(e)}`); }
   }
 
   private loadAppVersion(): void {
@@ -358,10 +364,10 @@ export struct ConnectionPage {
         // removeCamera() aborts any in-flight connect/pair itself (no ghost
         // connection keeps running after the record is gone).
         cameraService.removeCamera(cam.name).then(() => this.loadSavedCameras())
-          .catch((e: Error) => hilog.warn(0x0001, TAG, `Forget err: ${e.message}`));
+          .catch((e: Error) => appLog.warn(TAG, `Forget err: ${e.message}`));
       }
     }).catch((err: Error) => {
-      hilog.warn(0x0001, TAG, `Forget dialog err: ${err.message}`);
+      appLog.warn(TAG, `Forget dialog err: ${err.message}`);
     });
   }
 
@@ -396,7 +402,7 @@ export struct ConnectionPage {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     ctx.openLink(url, { appLinkingOnly: false })
       .then(() => {})
-      .catch((e: Error) => { hilog.warn(0x0001, TAG, `openLink fail: ${e.message}`); });
+      .catch((e: Error) => { appLog.warn(TAG, `openLink fail: ${e.message}`); });
   }
 
   private onAboutLicense(): void {
@@ -430,7 +436,7 @@ export struct ConnectionPage {
         this.getUIContext().getPromptAction().showToast({ message: '已删除连接健康度日志', duration: 2000 });
       }
     }).catch((err: Error) => {
-      hilog.warn(0x0001, TAG, 'Clear SLA dialog err: ' + err.message);
+      appLog.warn(TAG, 'Clear SLA dialog err: ' + err.message);
     });
   }
 
@@ -461,10 +467,10 @@ export struct ConnectionPage {
           this.getUIContext().getPromptAction().showToast({ message: (e as Error).message, duration: 2500 });
         }
       }).catch((err: Error) => {
-        hilog.warn(0x0001, TAG, 'export dialog err: ' + err.message);
+        appLog.warn(TAG, 'export dialog err: ' + err.message);
       });
     }).catch((err: Error) => {
-      hilog.warn(0x0001, TAG, 'export getSavedCameras err: ' + err.message);
+      appLog.warn(TAG, 'export getSavedCameras err: ' + err.message);
     });
   }
 
@@ -495,11 +501,11 @@ export struct ConnectionPage {
             duration: 3000
           });
         } catch (e) {
-          hilog.warn(0x0001, TAG, 'applyImportedConfig err: ' + (e as Error).message);
+          appLog.warn(TAG, 'applyImportedConfig err: ' + (e as Error).message);
           this.getUIContext().getPromptAction().showToast({ message: '导入失败，请重试', duration: 2500 });
         }
       }).catch((err: Error) => {
-        hilog.warn(0x0001, TAG, 'import dialog err: ' + err.message);
+        appLog.warn(TAG, 'import dialog err: ' + err.message);
       });
     }).catch((e: Error) => {
       // Strict-validation rejections carry user-readable reasons.
@@ -512,7 +518,7 @@ export struct ConnectionPage {
     try {
       this.getUIContext().getPromptAction().showToast({ message: '已重置引导提示，下次操作将重新显示', duration: 2500 });
     } catch (e) {
-      hilog.warn(0x0001, TAG, `reset toast err: ${(e as Error).message}`);
+      appLog.warn(TAG, `reset toast err: ${(e as Error).message}`);
     }
   }
 
@@ -753,13 +759,11 @@ export struct ConnectionPage {
 
       Divider().strokeWidth(0.5).color($r('app.color.divider')).margin({ left: 8, right: 8 })
 
-      // 日志 — collapsible, chevron rotates down when expanded
+      // 日志 — half-modal sheet (same shared sheet as 关于 / 设备信息)
       Row() {
         Text('日志').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
         SymbolGlyph($r('sys.symbol.chevron_right'))
           .fontSize(18).fontColor([$r('app.color.text_secondary')])
-          .rotate({ angle: this.showLogs ? 90 : 0 })
-          .animation({ duration: 200, curve: Curve.EaseOut })
       }
       .width('100%').padding({ left: 8, right: 8, top: 14, bottom: 14 })
       .margin({ top: 4, bottom: 4 })
@@ -768,19 +772,7 @@ export struct ConnectionPage {
         pressed: { .backgroundColor($r('app.color.press_feedback')) },
         normal: { .backgroundColor(Color.Transparent) }
       })
-      .onClick(() => { this.showLogs = !this.showLogs; })
-
-      if (this.showLogs) {
-        Column() {
-          if (this.logMessages.length > 0) {
-            ForEach(this.logMessages.slice(-20), (msg: string, i: number) => {
-              Text(msg).fontSize(10).fontColor($r('app.color.text_secondary')).width('100%').padding({ top: 1, bottom: 1 })
-            }, (msg: string, i: number) => `${i}_${msg}`)
-          } else { Text('暂无日志').fontSize(12).fontColor($r('app.color.text_secondary')).padding({ top: 8 }) }
-        }
-        .width('100%').padding({ left: 8, right: 8, bottom: 8 })
-        .margin({ bottom: 4 })
-      }
+      .onClick(() => { this.openLogSheet(); })
     }
     .width('100%').alignItems(HorizontalAlign.Start)
     .padding({ left: 4, right: 4 })
@@ -789,8 +781,102 @@ export struct ConnectionPage {
     .margin({ top: 12 })
   }
 
-  /** Single bindSheet content dispatcher — one sheet instance serving both the
-   * 关于 and 设备信息 sheets. Two chained bindSheet($$...) calls on one node
+  private refreshLogView(): void {
+    if (!this.showSheet || this.sheetKind !== 'logs') return;
+    this.logText = appLog.formatForUi();
+    this.logCount = appLog.count();
+  }
+
+  private openLogSheet(): void {
+    this.sheetKind = 'logs';
+    this.logText = appLog.formatForUi();
+    this.logCount = appLog.count();
+    this.showSheet = true;
+  }
+
+  private onExportLogs(): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    LogExport.exportLogs(ctx).then((name: string) => {
+      if (name === '') return; // user cancelled
+      this.getUIContext().getPromptAction().showToast({ message: '已导出日志', duration: 2500 });
+    }).catch((e: Error) => {
+      this.getUIContext().getPromptAction().showToast({ message: e.message, duration: 3000 });
+    });
+  }
+
+  private sheetTitle(): string {
+    if (this.sheetKind === 'about') return '关于';
+    if (this.sheetKind === 'logs') return '日志';
+    return '设备信息';
+  }
+
+  private sheetMenuItems(): Array<HdsNavigationMenuItemOptions> {
+    const items: Array<HdsNavigationMenuItemOptions> = [];
+    if (this.sheetKind === 'logs') {
+      items.push({
+        content: {
+          label: '导出日志',
+          icon: $r('sys.symbol.save'),
+          isEnabled: true,
+          type: IconStyleMode.SMALL,
+          action: (): void => { this.onExportLogs(); }
+        }
+      });
+    }
+    items.push({
+      content: {
+        label: 'close',
+        isEnabled: true,
+        type: IconStyleMode.SMALL,
+        action: (): void => { this.showSheet = false; }
+      }
+    });
+    return items;
+  }
+
+  /** Log sheet content: header context + retained AppLog lines in one
+   *  selectable text block. Kept page-internal (per-second GPS state lives
+   *  here; cross-file components freeze direct state binds on-device). */
+  @Builder logSheet() {
+    Scroll(this.sheetScroller) {
+      Column() {
+        Blank().height(LOG_SHEET_TOP_GAP).width('100%')
+        Column() {
+          Row() {
+            Text('运行日志').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+            Blank()
+            Text(`共 ${this.logCount} 条`).fontSize(12).fontColor($r('app.color.text_secondary'))
+          }.width('100%')
+          Text(`仅保留最近 ${LOG_RETENTION_LIMIT} 条，超出后自动丢弃最早记录；展示与导出使用同一份日志`)
+            .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%').margin({ top: 4 })
+          Divider().strokeWidth(0.5).color($r('app.color.divider')).margin({ top: 8, bottom: 8 })
+          if (this.logCount > 0) {
+            Text(this.logText)
+              .fontSize(11).lineHeight(16)
+              .fontColor($r('app.color.text_primary'))
+              .width('100%')
+              .copyOption(CopyOptions.LocalDevice)
+          } else {
+            Text('暂无日志').fontSize(12).fontColor($r('app.color.text_secondary'))
+          }
+        }
+        .width('100%').alignItems(HorizontalAlign.Start)
+        .padding({ left: 16, right: 16, top: 14, bottom: 16 })
+        .borderRadius(16).backgroundColor($r('app.color.card_background'))
+        Blank().layoutWeight(1)
+      }
+      .width('100%').padding({ left: 16, right: 16, bottom: 24 })
+    }
+    .width('100%').height('100%')
+    .scrollBar(BarState.Auto)
+    .edgeEffect(EdgeEffect.Spring)
+    .onAppear(() => {
+      setTimeout(() => { this.sheetScroller.scrollEdge(Edge.Bottom); }, 80);
+    })
+  }
+
+  /** Single bindSheet content dispatcher — one sheet instance serving the
+   * 关于, 设备信息 and 日志 sheets. Two chained bindSheet($$...) calls on one node
    * fight over the same show state (点关于不弹、点信息弹关于的错乱).
    *
    * Each sheet embeds an HdsNavigation whose title bar carries the same recipe
@@ -817,6 +903,8 @@ export struct ConnectionPage {
           onClearSla: (): void => { this.onAboutClearSla(); },
           onReset: (): void => { this.onAboutReset(); }
         })
+      } else if (this.sheetKind === 'logs') {
+        this.logSheet()
       } else {
         DeviceHealthSheet({
           scroller: this.sheetScroller,
@@ -838,19 +926,13 @@ export struct ConnectionPage {
     .titleMode(HdsNavigationTitleMode.MODAL)
     .titleBar({
       content: {
-        title: { mainTitle: this.sheetKind === 'about' ? '关于' : '设备信息' },
+        title: { mainTitle: this.sheetTitle() },
         // Close lives in the MODAL title bar's right icon slot (IconStyleMode.
         // SMALL with no icon resource = the default close affordance), so the
-        // sheet's own showClose is turned off to avoid a duplicate X.
+        // sheet's own showClose is turned off to avoid a duplicate X. The log
+        // sheet adds a save icon next to it to export the log buffer.
         menu: {
-          value: [{
-            content: {
-              label: 'close',
-              isEnabled: true,
-              type: IconStyleMode.SMALL,
-              action: (): void => { this.showSheet = false; }
-            }
-          }]
+          value: this.sheetMenuItems()
         }
       },
       style: {
@@ -910,7 +992,7 @@ export struct ConnectionPage {
         try {
           this.listScroller.closeAllSwipeActions();
         } catch (e) {
-          hilog.warn(0x0001, TAG, 'closeAllSwipeActions failed: ' + (e as Error).message);
+          appLog.warn(TAG, 'closeAllSwipeActions failed: ' + (e as Error).message);
         }
       })
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

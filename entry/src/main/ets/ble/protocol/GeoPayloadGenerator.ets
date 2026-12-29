@@ -24,7 +24,7 @@
  *   25-30: "WGS-84" ASCII
  *   31-40: padding 0x00
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { appLog } from '../../service/AppLog';
 
 const TAG = 'HarmoNiLink-GeoPayload';
 
@@ -115,7 +115,7 @@ export class GeoPayloadGenerator {
     }
 
     const payload = new Uint8Array(buf);
-    hilog.info(0x0001, TAG,
+    appLog.info(TAG,
       `[CHECKPOINT] buildReal: lat=${pos.latitude.toFixed(6)} lon=${pos.longitude.toFixed(6)} alt=${pos.altitude}m sats=${pos.satellites} payloadLen=${payload.length}`);
 
     return payload;
