@@ -164,17 +164,17 @@ export class ConfigTransfer {
 
     let text = '';
     try {
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+      const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       try {
-        const stat = fileIo.statSync(file.fd);
+        const stat: fileIo.Stat = await fileIo.stat(file.fd);
         if (stat.size > MAX_FILE_BYTES) {
           throw new Error(ERR_FILE_TOO_LARGE);
         }
-        const buf = new ArrayBuffer(stat.size);
-        const readLen = fileIo.readSync(file.fd, buf);
+        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+        const readLen: number = await fileIo.read(file.fd, buf);
         text = buffer.from(buf, 0, readLen).toString();
       } finally {
-        fileIo.closeSync(file);
+        await fileIo.close(file);
       }
     } catch (err) {
       if (err instanceof Error && err.message === ERR_FILE_TOO_LARGE) {
