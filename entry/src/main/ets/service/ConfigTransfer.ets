@@ -6,6 +6,10 @@
  * cameras + the controller name the camera knows us by) is gone. Restoring
  * that record re-enables reconnect without re-pairing.
  *
+ * File I/O is asynchronous (picker URIs may live on slow or cloud-backed
+ * providers, so blocking the UI thread is not acceptable); imports are read
+ * in chunks under a hard 256 KB cap, exports write until every byte lands.
+ *
  * Export: DocumentViewPicker save → fileIo write of a MINIMAL snapshot
  * {app, schema, exportedAt, controllerName, cameras[{name,address,
  * addressType,device,nonce}]}. Per-camera controllerName is omitted — the
@@ -25,6 +29,7 @@
  *    coercion, no defaults. Error messages are user-readable reasons.
  */
 import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { buffer } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -35,6 +40,7 @@ const TAG = 'HarmoNiLink-ConfigTransfer';
 const MAGIC = 'HarmoNiLink';
 const SCHEMA_VERSION = 1;
 const MAX_FILE_BYTES = 256 * 1024;
+const READ_CHUNK_BYTES = 64 * 1024;
 const MAX_CAMERAS = 20;
 const MAX_NAME_LEN = 64;
 // Must match SUFFIX_CHARS in PreferencesRepository (no 0/O/1/I).
@@ -125,20 +131,39 @@ export class ConfigTransfer {
       if (!result || result.length === 0) return ''; // user cancelled
       uri = result[0];
     } catch (err) {
-      hilog.warn(0x0001, TAG, `export picker fail: ${JSON.stringify(err)}`);
+      ConfigTransfer.logIoError('export picker fail', err as Error);
       throw new Error('无法打开文件保存窗口');
     }
 
+    const json = JSON.stringify(snapshot, null, 2);
+    const encoded = buffer.from(json);
+    const bytes = new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.length);
+    let file: fileIo.File | null = null;
     try {
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-      try {
-        fileIo.writeSync(file.fd, JSON.stringify(snapshot, null, 2));
-      } finally {
-        fileIo.closeSync(file);
+      const opened = await fileIo.open(uri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+      file = opened;
+      let written = 0;
+      while (written < bytes.length) {
+        const remaining = bytes.length - written;
+        const chunk = new ArrayBuffer(remaining);
+        new Uint8Array(chunk).set(bytes.subarray(written));
+        const n = await fileIo.write(opened.fd, chunk);
+        if (n <= 0) {
+          throw new Error(`short write (${n}/${remaining})`);
+        }
+        written += n;
       }
     } catch (err) {
-      hilog.warn(0x0001, TAG, `export write fail: ${JSON.stringify(err)}`);
+      ConfigTransfer.logIoError('export write fail', err as Error);
       throw new Error('写入文件失败，请重试');
+    } finally {
+      if (file !== null) {
+        try {
+          await fileIo.close(file);
+        } catch (err) {
+          ConfigTransfer.logIoError('export close fail', err as Error);
+        }
+      }
     }
     hilog.info(0x0001, TAG, `exported ${snapshot.cameras.length} camera(s)`);
     return fileName;
@@ -158,37 +183,61 @@ export class ConfigTransfer {
       if (!result || result.length === 0) return null; // user cancelled
       uri = result[0];
     } catch (err) {
-      hilog.warn(0x0001, TAG, `import picker fail: ${JSON.stringify(err)}`);
+      ConfigTransfer.logIoError('import picker fail', err as Error);
       throw new Error('无法打开文件选择窗口');
     }
 
-    let text = '';
-    try {
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
-      try {
-        const stat = fileIo.statSync(file.fd);
-        if (stat.size > MAX_FILE_BYTES) {
-          throw new Error(ERR_FILE_TOO_LARGE);
-        }
-        const buf = new ArrayBuffer(stat.size);
-        const readLen = fileIo.readSync(file.fd, buf);
-        text = buffer.from(buf, 0, readLen).toString();
-      } finally {
-        fileIo.closeSync(file);
-      }
-    } catch (err) {
-      if (err instanceof Error && err.message === ERR_FILE_TOO_LARGE) {
-        throw new Error(ERR_FILE_TOO_LARGE);
-      }
-      hilog.warn(0x0001, TAG, `import read fail: ${JSON.stringify(err)}`);
-      throw new Error('无法读取所选文件');
-    }
+    const text = await ConfigTransfer.readConfigText(uri);
     return ConfigTransfer.validate(text);
+  }
+
+  /** Read the picked URI off the UI thread in bounded chunks. Never trusts a
+   *  single read() to return the whole file, and never allocates more than
+   *  the 256 KB cap regardless of the file's actual size. */
+  private static async readConfigText(uri: string): Promise<string> {
+    let file: fileIo.File | null = null;
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let tooLarge = false;
+    try {
+      const opened = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+      file = opened;
+      let n = 0;
+      do {
+        const chunk = new ArrayBuffer(READ_CHUNK_BYTES);
+        n = await fileIo.read(opened.fd, chunk);
+        if (n > 0) {
+          if (total + n > MAX_FILE_BYTES) {
+            tooLarge = true;
+            break;
+          }
+          chunks.push(new Uint8Array(chunk, 0, n));
+          total += n;
+        }
+      } while (n > 0);
+    } catch (err) {
+      ConfigTransfer.logIoError('import read fail', err as Error);
+      throw new Error('无法读取所选文件');
+    } finally {
+      if (file !== null) {
+        try {
+          await fileIo.close(file);
+        } catch (err) {
+          ConfigTransfer.logIoError('import close fail', err as Error);
+        }
+      }
+    }
+    if (tooLarge) {
+      throw new Error(ERR_FILE_TOO_LARGE);
+    }
+    return buffer.concat(chunks, total).toString();
   }
 
   /** Strict whitelist validation — throws Error(user-readable) on the FIRST
    *  violation; a rejected file is never partially applied. */
-  private static validate(text: string): ConfigSnapshot {
+  private static validate(input: string): ConfigSnapshot {
+    // Tolerate a UTF-8 BOM (e.g. a file re-saved by another editor).
+    const text = input.length > 0 && input.charCodeAt(0) === 0xFEFF ? input.substring(1) : input;
     let raw: RawConfig;
     try {
       raw = JSON.parse(text) as RawConfig;
@@ -198,15 +247,17 @@ export class ConfigTransfer {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new Error('文件内容不是配置对象');
     }
-    // Exact key sets — nothing extra may ride along.
-    if (Object.keys(raw).sort().join(',') !== TOP_LEVEL_KEYS) {
-      throw new Error('配置结构不匹配（字段缺失或多余）');
-    }
+    // Version gates come first so a future schema's new/renamed fields are
+    // reported as an unsupported version, not a structural mismatch.
     if (raw.app !== MAGIC) {
       throw new Error('不是 HarmoNiLink 的配置文件');
     }
     if (raw.schema !== SCHEMA_VERSION) {
       throw new Error('配置版本不受支持，请升级应用后重试');
+    }
+    // Exact key sets — nothing extra may ride along.
+    if (Object.keys(raw).sort().join(',') !== TOP_LEVEL_KEYS) {
+      throw new Error('配置结构不匹配（字段缺失或多余）');
     }
     if (typeof raw.exportedAt !== 'number' || !Number.isFinite(raw.exportedAt)) {
       throw new Error('配置时间戳无效');
@@ -263,5 +314,11 @@ export class ConfigTransfer {
       cameras.push(new PairedCamera(name, address, addressType, device, nonce, controllerName, false));
     }
     return { controllerName: controllerName, cameras: cameras };
+  }
+
+  private static logIoError(label: string, err: Error): void {
+    const code = (err as BusinessError).code;
+    const codePart = code !== undefined ? ` code=${code}` : '';
+    hilog.warn(0x0001, TAG, `${label}:${codePart} ${err.message}`);
   }
 }
